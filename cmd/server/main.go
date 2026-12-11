@@ -129,6 +129,9 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)
+	// After the server drains (no more requests to audit), before the
+	// deferred pool.Close.
+	_ = auditStore.Close(shutdownCtx)
 }
 
 // outboxDispatcher adapts the Kafka events.Publisher to the outbox.Dispatcher
