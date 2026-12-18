@@ -11,16 +11,13 @@ func (s *Store) CreatePhysicalTest(ctx context.Context, in CreatePhysicalTestInp
 	if err != nil {
 		return PhysicalTest{}, err
 	}
-	businessID, err := nextBusinessID(ctx, s.pool, "qc_physical_tests", "PHY")
-	if err != nil {
-		return PhysicalTest{}, err
-	}
 	status := strings.TrimSpace(in.Status)
 	if status == "" {
 		status = "pass"
 	}
 	var out PhysicalTest
-	err = s.pool.QueryRow(ctx, `
+	_, err = s.saveWithBusinessID(ctx, "", "qc_physical_tests", "PHY", func(q dbtx, businessID string, _ bool) error {
+		return q.QueryRow(ctx, `
 		INSERT INTO qc_physical_tests (
 			business_id, sample_business_id, batch_business_id, tech_id,
 			moisture_pct, screen_18, screen_17, screen_16, screen_15, screen_pan,
@@ -29,14 +26,15 @@ func (s *Store) CreatePhysicalTest(ctx context.Context, in CreatePhysicalTestInp
 		RETURNING business_id, sample_business_id, batch_business_id, tech_id,
 		          moisture_pct, screen_18, screen_17, screen_16, screen_15, screen_pan,
 		          bulk_density_g_l, defect_cat1, defect_cat2, status, tested_at`,
-		businessID, sample.BusinessID, sample.BatchBusinessID, strings.TrimSpace(in.TechID),
-		in.MoisturePct, in.Screen18, in.Screen17, in.Screen16, in.Screen15, in.ScreenPan,
-		in.BulkDensityGL, in.DefectCat1, in.DefectCat2, status,
-	).Scan(
-		&out.BusinessID, &out.SampleBusinessID, &out.BatchBusinessID, &out.TechID,
-		&out.MoisturePct, &out.Screen18, &out.Screen17, &out.Screen16, &out.Screen15, &out.ScreenPan,
-		&out.BulkDensityGL, &out.DefectCat1, &out.DefectCat2, &out.Status, &out.TestedAt,
-	)
+			businessID, sample.BusinessID, sample.BatchBusinessID, strings.TrimSpace(in.TechID),
+			in.MoisturePct, in.Screen18, in.Screen17, in.Screen16, in.Screen15, in.ScreenPan,
+			in.BulkDensityGL, in.DefectCat1, in.DefectCat2, status,
+		).Scan(
+			&out.BusinessID, &out.SampleBusinessID, &out.BatchBusinessID, &out.TechID,
+			&out.MoisturePct, &out.Screen18, &out.Screen17, &out.Screen16, &out.Screen15, &out.ScreenPan,
+			&out.BulkDensityGL, &out.DefectCat1, &out.DefectCat2, &out.Status, &out.TestedAt,
+		)
+	})
 	if err != nil {
 		return PhysicalTest{}, fmt.Errorf("create physical test: %w", err)
 	}
@@ -51,28 +49,26 @@ func (s *Store) CreateChemicalTest(ctx context.Context, in CreateChemicalTestInp
 	if err != nil {
 		return ChemicalTest{}, err
 	}
-	businessID, err := nextBusinessID(ctx, s.pool, "qc_chemical_tests", "CHM")
-	if err != nil {
-		return ChemicalTest{}, err
-	}
 	status := strings.TrimSpace(in.Status)
 	if status == "" {
 		status = "pass"
 	}
 	var out ChemicalTest
-	err = s.pool.QueryRow(ctx, `
+	_, err = s.saveWithBusinessID(ctx, "", "qc_chemical_tests", "CHM", func(q dbtx, businessID string, _ bool) error {
+		return q.QueryRow(ctx, `
 		INSERT INTO qc_chemical_tests (
 			business_id, sample_business_id, batch_business_id, tech_id,
 			moisture_kf, water_activity, ph, chlorogenic_pct, caffeine_pct, status
 		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
 		RETURNING business_id, sample_business_id, batch_business_id, tech_id,
 		          moisture_kf, water_activity, ph, chlorogenic_pct, caffeine_pct, status, tested_at`,
-		businessID, sample.BusinessID, sample.BatchBusinessID, strings.TrimSpace(in.TechID),
-		in.MoistureKF, in.WaterActivity, in.PH, in.ChlorogenicPct, in.CaffeinePct, status,
-	).Scan(
-		&out.BusinessID, &out.SampleBusinessID, &out.BatchBusinessID, &out.TechID,
-		&out.MoistureKF, &out.WaterActivity, &out.PH, &out.ChlorogenicPct, &out.CaffeinePct, &out.Status, &out.TestedAt,
-	)
+			businessID, sample.BusinessID, sample.BatchBusinessID, strings.TrimSpace(in.TechID),
+			in.MoistureKF, in.WaterActivity, in.PH, in.ChlorogenicPct, in.CaffeinePct, status,
+		).Scan(
+			&out.BusinessID, &out.SampleBusinessID, &out.BatchBusinessID, &out.TechID,
+			&out.MoistureKF, &out.WaterActivity, &out.PH, &out.ChlorogenicPct, &out.CaffeinePct, &out.Status, &out.TestedAt,
+		)
+	})
 	if err != nil {
 		return ChemicalTest{}, fmt.Errorf("create chemical test: %w", err)
 	}

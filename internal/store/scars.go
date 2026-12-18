@@ -142,19 +142,19 @@ func (s *Store) CreateSCAR(ctx context.Context, in SCARInput) (SCAR, error) {
 	if severity == "" {
 		severity = "major"
 	}
-	id, err := nextBusinessID(ctx, s.pool, "qc_scars", "SCAR")
-	if err != nil {
-		return SCAR{}, err
-	}
 	attrs, _ := json.Marshal(nonNilAttrs(in.Attrs))
-	row := s.pool.QueryRow(ctx, `
+	var out SCAR
+	_, err := s.saveWithBusinessID(ctx, "", "qc_scars", "SCAR", func(q dbtx, id string, _ bool) error {
+		var err error
+		out, err = scanSCAR(q.QueryRow(ctx, `
 		INSERT INTO qc_scars (business_id, supplier_ref, nc_ref, inspection_ref, title, description,
 			requested_action, severity, due_date, status, supplier_contact, attrs, updated_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE(NULLIF($9, '')::date, CURRENT_DATE + 30), 'open', $10, $11::jsonb, $12)
 		RETURNING `+scarCols,
-		id, supplier, val(in.NCRef), inspection, val(in.Title), val(in.Description), val(in.RequestedAction),
-		severity, val(in.DueDate), val(in.SupplierContact), attrs, strings.TrimSpace(in.Actor))
-	out, err := scanSCAR(row)
+			id, supplier, val(in.NCRef), inspection, val(in.Title), val(in.Description), val(in.RequestedAction),
+			severity, val(in.DueDate), val(in.SupplierContact), attrs, strings.TrimSpace(in.Actor)))
+		return err
+	})
 	if err != nil && strings.Contains(err.Error(), "severity") {
 		return SCAR{}, fmt.Errorf("%w: severity is minor, major or critical", ErrBadInput)
 	}

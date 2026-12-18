@@ -102,12 +102,6 @@ func (s *Store) PutCoATemplate(ctx context.Context, in CoATemplateInput) (CoATem
 	if exists && strings.TrimSpace(in.ChangeReason) == "" {
 		return CoATemplate{}, ErrReasonRequired
 	}
-	if id == "" {
-		var err error
-		if id, err = nextBusinessID(ctx, s.pool, "qc_coa_templates", "CTPL"); err != nil {
-			return CoATemplate{}, err
-		}
-	}
 	params, _ := json.Marshal(fields)
 	show, active := true, true
 	if in.ShowSignatures != nil {
@@ -120,7 +114,10 @@ func (s *Store) PutCoATemplate(ctx context.Context, in CoATemplateInput) (CoATem
 	if title == "" {
 		title = "Certificate of Analysis"
 	}
-	row := s.pool.QueryRow(ctx, `
+	var t CoATemplate
+	_, err := s.saveWithBusinessID(ctx, id, "qc_coa_templates", "CTPL", func(q dbtx, id string, fresh bool) error {
+		var err error
+		t, err = scanCoATemplate(q.QueryRow(ctx, `
 		INSERT INTO qc_coa_templates (business_id, name, customer_ref, is_default, title, header_note, footer_statement,
 			parameters, show_signatures, active, updated_by, change_reason)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12)
@@ -129,10 +126,13 @@ func (s *Store) PutCoATemplate(ctx context.Context, in CoATemplateInput) (CoATem
 			footer_statement = EXCLUDED.footer_statement, parameters = EXCLUDED.parameters,
 			show_signatures = EXCLUDED.show_signatures, active = EXCLUDED.active, updated_by = EXCLUDED.updated_by,
 			change_reason = EXCLUDED.change_reason, updated_at = NOW()
+		WHERE NOT $13::boolean
 		RETURNING `+coaTemplateCols,
-		id, strings.TrimSpace(in.Name), strings.TrimSpace(in.CustomerRef), in.IsDefault, title, strings.TrimSpace(in.HeaderNote),
-		strings.TrimSpace(in.FooterStatement), params, show, active, strings.TrimSpace(in.Actor), strings.TrimSpace(in.ChangeReason))
-	t, err := scanCoATemplate(row)
+			id, strings.TrimSpace(in.Name), strings.TrimSpace(in.CustomerRef), in.IsDefault, title, strings.TrimSpace(in.HeaderNote),
+			strings.TrimSpace(in.FooterStatement), params, show, active, strings.TrimSpace(in.Actor), strings.TrimSpace(in.ChangeReason),
+			fresh))
+		return err
+	})
 	if err != nil && strings.Contains(err.Error(), "duplicate key") {
 		return CoATemplate{}, fmt.Errorf("%w: that customer (or the house default) already has an active template", ErrConflict)
 	}

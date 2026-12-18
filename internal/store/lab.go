@@ -140,16 +140,10 @@ func (s *Store) UpsertLabMethod(ctx context.Context, in UpsertLabMethodInput) (L
 	if name == "" {
 		return LabMethod{}, ErrBadInput
 	}
-	id := strings.TrimSpace(in.BusinessID)
-	if id == "" {
-		var err error
-		if id, err = nextBusinessID(ctx, s.pool, "qc_lab_methods", "LM"); err != nil {
-			return LabMethod{}, err
-		}
-	}
 	var out LabMethod
 	var attrs []byte
-	err := s.pool.QueryRow(ctx, `
+	_, err := s.saveWithBusinessID(ctx, in.BusinessID, "qc_lab_methods", "LM", func(q dbtx, id string, fresh bool) error {
+		return q.QueryRow(ctx, `
 		INSERT INTO qc_lab_methods (business_id, name, version, scope, equipment, procedure, acceptance_criteria, status, attrs, updated_at, sop_ref)
 		VALUES (
 			$1, $2,
@@ -169,11 +163,14 @@ func (s *Store) UpsertLabMethod(ctx context.Context, in UpsertLabMethodInput) (L
 			             ELSE qc_lab_methods.attrs || $9::jsonb END,
 			sop_ref = COALESCE($10::text, qc_lab_methods.sop_ref),
 			updated_at = NOW()
+		WHERE NOT $11::boolean
 		RETURNING `+labMethodCols,
-		id, name, blankToNil(in.Version), trimOptional(in.Scope), trimOptional(in.Equipment),
-		in.Procedure, in.AcceptanceCriteria, blankToNil(in.Status), attrsOptional(in.Attrs), trimOptional(in.SopRef),
-	).Scan(&out.BusinessID, &out.Name, &out.Version, &out.Scope, &out.Equipment, &out.Procedure,
-		&out.AcceptanceCriteria, &out.Status, &attrs, &out.CreatedAt, &out.UpdatedAt, &out.SopRef)
+			id, name, blankToNil(in.Version), trimOptional(in.Scope), trimOptional(in.Equipment),
+			in.Procedure, in.AcceptanceCriteria, blankToNil(in.Status), attrsOptional(in.Attrs), trimOptional(in.SopRef),
+			fresh,
+		).Scan(&out.BusinessID, &out.Name, &out.Version, &out.Scope, &out.Equipment, &out.Procedure,
+			&out.AcceptanceCriteria, &out.Status, &attrs, &out.CreatedAt, &out.UpdatedAt, &out.SopRef)
+	})
 	out.Attrs = attrsMap(attrs)
 	return out, err
 }
@@ -209,16 +206,10 @@ func (s *Store) UpsertLabRequest(ctx context.Context, in UpsertLabRequestInput) 
 	if product == "" {
 		return LabRequest{}, ErrBadInput
 	}
-	id := strings.TrimSpace(in.BusinessID)
-	if id == "" {
-		var err error
-		if id, err = nextBusinessID(ctx, s.pool, "qc_lab_requests", "LR"); err != nil {
-			return LabRequest{}, err
-		}
-	}
 	var out LabRequest
 	var attrs []byte
-	err := s.pool.QueryRow(ctx, `
+	_, err := s.saveWithBusinessID(ctx, in.BusinessID, "qc_lab_requests", "LR", func(q dbtx, id string, fresh bool) error {
+		return q.QueryRow(ctx, `
 		INSERT INTO qc_lab_requests (business_id, request_date, product, requested_by, priority, objective, needed_by, method_id, status, notes, attrs, updated_at)
 		VALUES (
 			$1, NULLIF($2::text, '')::date, $3,
@@ -243,12 +234,14 @@ func (s *Store) UpsertLabRequest(ctx context.Context, in UpsertLabRequestInput) 
 			attrs = CASE WHEN $11::jsonb IS NULL THEN qc_lab_requests.attrs
 			             ELSE qc_lab_requests.attrs || $11::jsonb END,
 			updated_at = NOW()
+		WHERE NOT $12::boolean
 		RETURNING `+labRequestCols,
-		id, in.RequestDate, product, trimOptional(in.RequestedBy), blankToNil(in.Priority),
-		in.Objective, in.NeededBy, trimOptional(in.MethodID), blankToNil(in.Status),
-		in.Notes, attrsOptional(in.Attrs),
-	).Scan(&out.BusinessID, &out.RequestDate, &out.Product, &out.RequestedBy, &out.Priority, &out.Objective,
-		&out.NeededBy, &out.MethodID, &out.Status, &out.Notes, &attrs, &out.CreatedAt, &out.UpdatedAt)
+			id, in.RequestDate, product, trimOptional(in.RequestedBy), blankToNil(in.Priority),
+			in.Objective, in.NeededBy, trimOptional(in.MethodID), blankToNil(in.Status),
+			in.Notes, attrsOptional(in.Attrs), fresh,
+		).Scan(&out.BusinessID, &out.RequestDate, &out.Product, &out.RequestedBy, &out.Priority, &out.Objective,
+			&out.NeededBy, &out.MethodID, &out.Status, &out.Notes, &attrs, &out.CreatedAt, &out.UpdatedAt)
+	})
 	out.Attrs = attrsMap(attrs)
 	return out, err
 }

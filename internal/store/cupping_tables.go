@@ -87,9 +87,9 @@ func scanCuppingTable(row interface{ Scan(...any) error }, extra ...any) (Cuppin
 CreateCuppingTable sets up a sitting: the table, and one cupping session per
 sample, each behind a random three-digit cup code unique on the table.
 
-One transaction, so a table never exists with half its cups. Session ids are
-allocated as a block up front — nextBusinessID reads MAX outside the
-transaction and would hand every session in the loop the same number.
+One transaction, so a table never exists with half its cups. The table id and
+the session ids are allocated inside it, under their series locks; session ids
+come as one block so every session in the loop gets its own number.
 */
 func (s *Store) CreateCuppingTable(ctx context.Context, in CreateCuppingTableInput) (CuppingTableView, error) {
 	form := strings.TrimSpace(in.Form)
@@ -117,14 +117,6 @@ func (s *Store) CreateCuppingTable(ctx context.Context, in CreateCuppingTableInp
 	if in.Blind != nil {
 		blind = *in.Blind
 	}
-	tableID, err := nextBusinessID(ctx, s.pool, "qc_cupping_tables", "CT")
-	if err != nil {
-		return CuppingTableView{}, err
-	}
-	sessionIDs, err := nextBusinessIDs(ctx, s, "qc_cupping_sessions", "CUP", len(samples))
-	if err != nil {
-		return CuppingTableView{}, err
-	}
 	codes, err := cupCodes(len(samples))
 	if err != nil {
 		return CuppingTableView{}, err
@@ -135,6 +127,15 @@ func (s *Store) CreateCuppingTable(ctx context.Context, in CreateCuppingTableInp
 		return CuppingTableView{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	now := time.Now()
+	tableID, err := allocBusinessID(ctx, tx, "qc_cupping_tables", "CT", now)
+	if err != nil {
+		return CuppingTableView{}, err
+	}
+	sessionIDs, err := allocBusinessIDs(ctx, tx, "qc_cupping_sessions", "CUP", now, len(samples))
+	if err != nil {
+		return CuppingTableView{}, err
+	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO qc_cupping_tables (business_id, title, scheduled_on, form, blind, calibration,
 		                               reference_evaluator, cups_per_sample, status, notes, updated_by)
@@ -266,25 +267,6 @@ func (s *Store) CloseCuppingTable(ctx context.Context, id, actor, reason string)
 		return CuppingTableView{}, ErrTableClosed
 	}
 	return s.GetCuppingTable(ctx, id, true)
-}
-
-// nextBusinessIDs allocates n consecutive ids for rows inserted together.
-func nextBusinessIDs(ctx context.Context, s *Store, table, prefix string, n int) ([]string, error) {
-	first, err := nextBusinessID(ctx, s.pool, table, prefix)
-	if err != nil {
-		return nil, err
-	}
-	// first is PREFIX-YY-NNNN; continue the sequence from it.
-	var yy string
-	var start int
-	if _, err := fmt.Sscanf(first[len(prefix)+1:], "%2s-%d", &yy, &start); err != nil {
-		return nil, fmt.Errorf("next ids: %w", err)
-	}
-	ids := make([]string, n)
-	for i := range ids {
-		ids[i] = fmt.Sprintf("%s-%s-%04d", prefix, yy, start+i)
-	}
-	return ids, nil
 }
 
 // cupCodes draws n distinct three-digit codes, 100–999, from crypto/rand: a

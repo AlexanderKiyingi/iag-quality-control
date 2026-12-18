@@ -100,16 +100,9 @@ func (s *Store) UpsertInstrument(ctx context.Context, in UpsertInstrumentInput) 
 	if name == "" {
 		return Instrument{}, ErrBadInput
 	}
-	id := strings.TrimSpace(in.BusinessID)
-	if id == "" {
-		var err error
-		id, err = nextBusinessID(ctx, s.pool, "qc_instruments", "INS")
-		if err != nil {
-			return Instrument{}, err
-		}
-	}
 	var out Instrument
-	err := s.pool.QueryRow(ctx, `
+	_, err := s.saveWithBusinessID(ctx, in.BusinessID, "qc_instruments", "INS", func(q dbtx, id string, fresh bool) error {
+		return q.QueryRow(ctx, `
 		INSERT INTO qc_instruments (
 			business_id, name, instrument_type, location, status, owner_tech,
 			last_cal_date, next_cal_date, note, samples_24h, mes_asset_tag, updated_at
@@ -137,18 +130,20 @@ func (s *Store) UpsertInstrument(ctx context.Context, in UpsertInstrumentInput) 
 			samples_24h = COALESCE($10::int, qc_instruments.samples_24h),
 			mes_asset_tag = COALESCE($11::text, qc_instruments.mes_asset_tag),
 			updated_at = NOW()
+		WHERE NOT $12::boolean
 		RETURNING business_id, name, instrument_type, location, status, owner_tech,
 		          last_cal_date::text, next_cal_date::text, note, samples_24h,
 		          mes_asset_tag, last_reading_at, last_reading_value, updated_at`,
-		id, name, trimOptional(in.InstrumentType), trimOptional(in.Location),
-		blankToNil(in.Status), trimOptional(in.OwnerTech),
-		in.LastCalDate, in.NextCalDate, trimOptional(in.Note), in.Samples24h,
-		trimOptional(in.MESAssetTag),
-	).Scan(
-		&out.BusinessID, &out.Name, &out.InstrumentType, &out.Location, &out.Status, &out.OwnerTech,
-		&out.LastCalDate, &out.NextCalDate, &out.Note, &out.Samples24h,
-		&out.MESAssetTag, &out.LastReadingAt, &out.LastReadingValue, &out.UpdatedAt,
-	)
+			id, name, trimOptional(in.InstrumentType), trimOptional(in.Location),
+			blankToNil(in.Status), trimOptional(in.OwnerTech),
+			in.LastCalDate, in.NextCalDate, trimOptional(in.Note), in.Samples24h,
+			trimOptional(in.MESAssetTag), fresh,
+		).Scan(
+			&out.BusinessID, &out.Name, &out.InstrumentType, &out.Location, &out.Status, &out.OwnerTech,
+			&out.LastCalDate, &out.NextCalDate, &out.Note, &out.Samples24h,
+			&out.MESAssetTag, &out.LastReadingAt, &out.LastReadingValue, &out.UpdatedAt,
+		)
+	})
 	return out, err
 }
 

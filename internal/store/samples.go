@@ -16,14 +16,6 @@ func (s *Store) CreateSample(ctx context.Context, in CreateSampleInput) (Sample,
 	if bid == "" {
 		return Sample{}, ErrBadInput
 	}
-	businessID := strings.TrimSpace(in.SampleID)
-	if businessID == "" {
-		id, err := nextBusinessID(ctx, s.pool, "qc_samples", "SMP")
-		if err != nil {
-			return Sample{}, err
-		}
-		businessID = id
-	}
 	tests := in.TestsRequired
 	if tests == nil {
 		tests = []string{}
@@ -42,7 +34,8 @@ func (s *Store) CreateSample(ctx context.Context, in CreateSampleInput) (Sample,
 	}
 	var out Sample
 	var attrs []byte
-	err = s.pool.QueryRow(ctx, `
+	_, err = s.saveWithBusinessID(ctx, in.SampleID, "qc_samples", "SMP", func(q dbtx, businessID string, _ bool) error {
+		return q.QueryRow(ctx, `
 		INSERT INTO qc_samples (
 			business_id, batch_business_id, sample_type, status, priority,
 			assigned_tech, tests_required, notes, attrs, received_at
@@ -50,13 +43,14 @@ func (s *Store) CreateSample(ctx context.Context, in CreateSampleInput) (Sample,
 		          COALESCE(NULLIF($10::text,'')::timestamptz, NOW()))
 		RETURNING business_id, batch_business_id, sample_type, status, priority,
 		          assigned_tech, tests_required, notes, attrs, received_at, completed_at, created_at`,
-		businessID, bid, strings.TrimSpace(in.SampleType), status, priority,
-		strings.TrimSpace(in.AssignedTech), testsJSON, strings.TrimSpace(in.Notes),
-		attrsOptional(in.Attrs), strings.TrimSpace(in.ReceivedAt),
-	).Scan(
-		&out.BusinessID, &out.BatchBusinessID, &out.SampleType, &out.Status, &out.Priority,
-		&out.AssignedTech, &testsJSON, &out.Notes, &attrs, &out.ReceivedAt, &out.CompletedAt, &out.CreatedAt,
-	)
+			businessID, bid, strings.TrimSpace(in.SampleType), status, priority,
+			strings.TrimSpace(in.AssignedTech), testsJSON, strings.TrimSpace(in.Notes),
+			attrsOptional(in.Attrs), strings.TrimSpace(in.ReceivedAt),
+		).Scan(
+			&out.BusinessID, &out.BatchBusinessID, &out.SampleType, &out.Status, &out.Priority,
+			&out.AssignedTech, &testsJSON, &out.Notes, &attrs, &out.ReceivedAt, &out.CompletedAt, &out.CreatedAt,
+		)
+	})
 	if err != nil {
 		return Sample{}, fmt.Errorf("create sample: %w", err)
 	}

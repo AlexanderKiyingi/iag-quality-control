@@ -101,10 +101,6 @@ func (s *Store) ListComplianceLogs(ctx context.Context, limit int) ([]Compliance
 }
 
 func (s *Store) CreateComplianceLog(ctx context.Context, in CreateComplianceLogInput) (ComplianceLog, error) {
-	id, err := nextBusinessID(ctx, s.pool, "qc_compliance_logs", "CPL")
-	if err != nil {
-		return ComplianceLog{}, err
-	}
 	status := strings.TrimSpace(in.Status)
 	if status == "" {
 		status = "pass"
@@ -114,21 +110,23 @@ func (s *Store) CreateComplianceLog(ctx context.Context, in CreateComplianceLogI
 		loggedDate = time.Now().UTC().Format("2006-01-02")
 	}
 	var out ComplianceLog
-	err = s.pool.QueryRow(ctx, `
+	_, err := s.saveWithBusinessID(ctx, "", "qc_compliance_logs", "CPL", func(q dbtx, id string, _ bool) error {
+		return q.QueryRow(ctx, `
 		INSERT INTO qc_compliance_logs (
 			business_id, log_type, ccp, logged_date, logged_time, tech_id,
 			measured_value, limit_value, status, action_taken
 		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
 		RETURNING business_id, log_type, ccp, logged_date::text, logged_time, tech_id,
 		          measured_value, limit_value, status, action_taken, created_at`,
-		id, strings.TrimSpace(in.LogType), strings.TrimSpace(in.CCP), loggedDate,
-		strings.TrimSpace(in.LoggedTime), strings.TrimSpace(in.TechID),
-		strings.TrimSpace(in.MeasuredValue), strings.TrimSpace(in.LimitValue), status,
-		strings.TrimSpace(in.ActionTaken),
-	).Scan(
-		&out.BusinessID, &out.LogType, &out.CCP, &out.LoggedDate, &out.LoggedTime, &out.TechID,
-		&out.MeasuredValue, &out.LimitValue, &out.Status, &out.ActionTaken, &out.CreatedAt,
-	)
+			id, strings.TrimSpace(in.LogType), strings.TrimSpace(in.CCP), loggedDate,
+			strings.TrimSpace(in.LoggedTime), strings.TrimSpace(in.TechID),
+			strings.TrimSpace(in.MeasuredValue), strings.TrimSpace(in.LimitValue), status,
+			strings.TrimSpace(in.ActionTaken),
+		).Scan(
+			&out.BusinessID, &out.LogType, &out.CCP, &out.LoggedDate, &out.LoggedTime, &out.TechID,
+			&out.MeasuredValue, &out.LimitValue, &out.Status, &out.ActionTaken, &out.CreatedAt,
+		)
+	})
 	return out, err
 }
 
@@ -197,17 +195,13 @@ func (s *Store) UpsertCAPA(ctx context.Context, in UpsertCAPAInput) (CAPA, error
 	if err := s.guardWrite(ctx, "capas", "qc_capas", "business_id", id, in.ChangeReason); err != nil {
 		return CAPA{}, err
 	}
-	if id == "" {
-		var err error
-		id, err = nextBusinessID(ctx, s.pool, "qc_capas", "CAPA")
-		if err != nil {
-			return CAPA{}, err
-		}
-	}
 	// Only a CAPA being created needs today's date; an update leaves whatever
 	// it was opened on alone.
 	openedAt := blankToNil(in.OpenedAt)
-	rows, err := s.pool.Query(ctx, `
+	var out CAPA
+	_, err := s.saveWithBusinessID(ctx, id, "qc_capas", "CAPA", func(q dbtx, id string, fresh bool) error {
+		var err error
+		out, err = scanCAPA(q.QueryRow(ctx, `
 		INSERT INTO qc_capas (
 			business_id, title, source_ref, status, priority, owner,
 			root_cause, corrective_action, opened_at, closed_at,
@@ -244,24 +238,20 @@ func (s *Store) UpsertCAPA(ctx context.Context, in UpsertCAPAInput) (CAPA, error
 			             ELSE qc_capas.attrs || $15::jsonb END,
 			updated_by = EXCLUDED.updated_by,
 			change_reason = EXCLUDED.change_reason
+		WHERE NOT $18::boolean
 		RETURNING `+capaCols,
-		id, title, trimOptional(in.SourceRef), blankToNil(in.Status), trimOptional(in.Priority),
-		trimOptional(in.Owner), trimOptional(in.RootCause), trimOptional(in.CorrectiveAction),
-		openedAt, in.ClosedAt, in.DueDate, trimOptional(in.CAPAKind),
-		in.Effectiveness, in.Attachments, attrsOptional(in.Attrs), strings.TrimSpace(in.Actor),
-		strings.TrimSpace(in.ChangeReason),
-	)
+			id, title, trimOptional(in.SourceRef), blankToNil(in.Status), trimOptional(in.Priority),
+			trimOptional(in.Owner), trimOptional(in.RootCause), trimOptional(in.CorrectiveAction),
+			openedAt, in.ClosedAt, in.DueDate, trimOptional(in.CAPAKind),
+			in.Effectiveness, in.Attachments, attrsOptional(in.Attrs), strings.TrimSpace(in.Actor),
+			strings.TrimSpace(in.ChangeReason), fresh,
+		))
+		return err
+	})
 	if err != nil {
-		return CAPA{}, err
+		return CAPA{}, notFoundIfNoRows(err)
 	}
-	defer rows.Close()
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return CAPA{}, err
-		}
-		return CAPA{}, ErrNotFound
-	}
-	return scanCAPA(rows)
+	return out, nil
 }
 
 func (s *Store) OpenCAPAsCount(ctx context.Context) (int, error) {

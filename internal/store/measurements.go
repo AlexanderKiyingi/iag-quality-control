@@ -161,12 +161,6 @@ func (s *Store) CreateLabMeasurement(ctx context.Context, in CreateLabMeasuremen
 	if err := s.checkMethodSOP(ctx, in.MethodID); err != nil {
 		return LabMeasurement{}, err
 	}
-	id := strings.TrimSpace(in.BusinessID)
-	if id == "" {
-		if id, err = nextBusinessID(ctx, s.pool, "qc_lab_measurements", "MSR"); err != nil {
-			return LabMeasurement{}, err
-		}
-	}
 	status := strings.TrimSpace(in.Status)
 	if status == "" {
 		status = "reported"
@@ -205,7 +199,10 @@ func (s *Store) CreateLabMeasurement(ctx context.Context, in CreateLabMeasuremen
 		resultText = *result
 	}
 
-	rows, err := s.pool.Query(ctx, `
+	var item LabMeasurement
+	_, err = s.saveWithBusinessID(ctx, in.BusinessID, "qc_lab_measurements", "MSR", func(q dbtx, id string, _ bool) error {
+		var err error
+		item, err = scanMeasurement(q.QueryRow(ctx, `
 		INSERT INTO qc_lab_measurements (
 			business_id, sample_business_id, batch_business_id, parameter, value_text, value_num,
 			unit, spec_limit, method_id, analyst, result, status, notes, attachments,
@@ -216,26 +213,15 @@ func (s *Store) CreateLabMeasurement(ctx context.Context, in CreateLabMeasuremen
 			COALESCE($16::jsonb, '{}'::jsonb), $17, $18, $19::jsonb, $20, $21, NOW()
 		)
 		RETURNING `+measurementCols,
-		id, sampleID, sample.BatchBusinessID, parameter, strings.TrimSpace(in.Value),
-		value, strings.TrimSpace(in.Unit), strings.TrimSpace(in.SpecLimit),
-		strings.TrimSpace(in.MethodID), strings.TrimSpace(in.Analyst), resultText,
-		status, in.Notes, in.Attachments, strings.TrimSpace(in.ReportedAt), attrsOptional(in.Attrs),
-		stage, ev.Verdict, ev.EntriesJSON(), strings.TrimSpace(in.OverrideReason),
-		strings.TrimSpace(in.Actor),
-	)
-	if err != nil {
-		return LabMeasurement{}, err
-	}
-	item, err := func() (LabMeasurement, error) {
-		defer rows.Close()
-		if !rows.Next() {
-			if err := rows.Err(); err != nil {
-				return LabMeasurement{}, err
-			}
-			return LabMeasurement{}, ErrNotFound
-		}
-		return scanMeasurement(rows)
-	}()
+			id, sampleID, sample.BatchBusinessID, parameter, strings.TrimSpace(in.Value),
+			value, strings.TrimSpace(in.Unit), strings.TrimSpace(in.SpecLimit),
+			strings.TrimSpace(in.MethodID), strings.TrimSpace(in.Analyst), resultText,
+			status, in.Notes, in.Attachments, strings.TrimSpace(in.ReportedAt), attrsOptional(in.Attrs),
+			stage, ev.Verdict, ev.EntriesJSON(), strings.TrimSpace(in.OverrideReason),
+			strings.TrimSpace(in.Actor),
+		))
+		return err
+	})
 	if err != nil {
 		return LabMeasurement{}, err
 	}

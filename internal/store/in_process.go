@@ -115,11 +115,7 @@ func (s *Store) UpsertInProcessCheck(ctx context.Context, in UpsertInProcessChec
 	id := strings.TrimSpace(in.BusinessID)
 	var prev InProcessCheck
 	var err error
-	if id == "" {
-		if id, err = nextBusinessID(ctx, s.pool, "qc_in_process_checks", "IPC"); err != nil {
-			return InProcessCheck{}, err
-		}
-	} else {
+	if id != "" {
 		var exists bool
 		if prev, exists, err = s.getInProcessCheck(ctx, id); err != nil {
 			return InProcessCheck{}, err
@@ -157,7 +153,10 @@ func (s *Store) UpsertInProcessCheck(ctx context.Context, in UpsertInProcessChec
 		return InProcessCheck{}, err
 	}
 
-	rows, err := s.pool.Query(ctx, `
+	var item InProcessCheck
+	_, err = s.saveWithBusinessID(ctx, id, "qc_in_process_checks", "IPC", func(q dbtx, id string, fresh bool) error {
+		var err error
+		item, err = scanInProcessCheck(q.QueryRow(ctx, `
 		INSERT INTO qc_in_process_checks (
 			business_id, check_date, stage, batch_ref, parameter, target, actual,
 			checked_by, result, status, notes, attrs,
@@ -190,28 +189,18 @@ func (s *Store) UpsertInProcessCheck(ctx context.Context, in UpsertInProcessChec
 			updated_by = EXCLUDED.updated_by,
 			change_reason = EXCLUDED.change_reason,
 			updated_at = NOW()
+		WHERE NOT $18::boolean
 		RETURNING `+inProcessCols,
-		id, in.CheckDate, trimOptional(in.Stage), trimOptional(in.BatchRef), parameter,
-		in.Target, in.Actual, trimOptional(in.CheckedBy), result,
-		blankToNil(in.Status), in.Notes, attrsOptional(in.Attrs),
-		ev.Verdict, ev.EntriesJSON(), trimOptional(in.OverrideReason), strings.TrimSpace(in.Actor),
-		strings.TrimSpace(in.ChangeReason),
-	)
+			id, in.CheckDate, trimOptional(in.Stage), trimOptional(in.BatchRef), parameter,
+			in.Target, in.Actual, trimOptional(in.CheckedBy), result,
+			blankToNil(in.Status), in.Notes, attrsOptional(in.Attrs),
+			ev.Verdict, ev.EntriesJSON(), trimOptional(in.OverrideReason), strings.TrimSpace(in.Actor),
+			strings.TrimSpace(in.ChangeReason), fresh,
+		))
+		return err
+	})
 	if err != nil {
-		return InProcessCheck{}, err
-	}
-	item, err := func() (InProcessCheck, error) {
-		defer rows.Close()
-		if !rows.Next() {
-			if err := rows.Err(); err != nil {
-				return InProcessCheck{}, err
-			}
-			return InProcessCheck{}, ErrNotFound
-		}
-		return scanInProcessCheck(rows)
-	}()
-	if err != nil {
-		return InProcessCheck{}, err
+		return InProcessCheck{}, notFoundIfNoRows(err)
 	}
 	auto, err := s.raiseAutoActions(ctx, autoActionInput{
 		SourceRef: item.BusinessID, SourceKind: "in-process check", HoldRef: item.BatchRef,

@@ -112,18 +112,14 @@ func (s *Store) CreateHoldEvent(ctx context.Context, in CreateHoldEventInput) (H
 	if batchRef == "" || event == "" {
 		return HoldEvent{}, ErrBadInput
 	}
-	id := strings.TrimSpace(in.BusinessID)
-	if id == "" {
-		var err error
-		if id, err = nextBusinessID(ctx, s.pool, "qc_hold_events", "HLD"); err != nil {
-			return HoldEvent{}, err
-		}
-	}
 	status := normalizeHoldStatus(in.Status)
 	if status == "" {
 		status = "active_hold"
 	}
-	rows, err := s.pool.Query(ctx, `
+	var out HoldEvent
+	_, err := s.saveWithBusinessID(ctx, in.BusinessID, "qc_hold_events", "HLD", func(q dbtx, id string, _ bool) error {
+		var err error
+		out, err = scanHoldEvent(q.QueryRow(ctx, `
 		INSERT INTO qc_hold_events (
 			business_id, event_date, batch_ref, event, reason, recorded_by,
 			hold_location, status, notes, attrs
@@ -132,10 +128,12 @@ func (s *Store) CreateHoldEvent(ctx context.Context, in CreateHoldEventInput) (H
 			COALESCE($10::jsonb, '{}'::jsonb)
 		)
 		RETURNING `+holdEventCols,
-		id, strings.TrimSpace(in.EventDate), batchRef, event, in.Reason,
-		strings.TrimSpace(in.RecordedBy), strings.TrimSpace(in.HoldLocation), status,
-		in.Notes, attrsOptional(in.Attrs),
-	)
+			id, strings.TrimSpace(in.EventDate), batchRef, event, in.Reason,
+			strings.TrimSpace(in.RecordedBy), strings.TrimSpace(in.HoldLocation), status,
+			in.Notes, attrsOptional(in.Attrs),
+		))
+		return err
+	})
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -143,18 +141,7 @@ func (s *Store) CreateHoldEvent(ctx context.Context, in CreateHoldEventInput) (H
 		}
 		return HoldEvent{}, err
 	}
-	defer rows.Close()
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			var pgErr *pgconn.PgError
-			if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-				return HoldEvent{}, ErrConflict
-			}
-			return HoldEvent{}, err
-		}
-		return HoldEvent{}, ErrNotFound
-	}
-	return scanHoldEvent(rows)
+	return out, nil
 }
 
 func scanHoldEvent(rows interface{ Scan(...any) error }) (HoldEvent, error) {

@@ -74,16 +74,9 @@ func (s *Store) UpsertExternalAudit(ctx context.Context, in UpsertExternalAuditI
 	if auditType == "" || date == "" {
 		return ExternalAudit{}, ErrBadInput
 	}
-	id := strings.TrimSpace(in.BusinessID)
-	if id == "" {
-		var err error
-		id, err = nextBusinessID(ctx, s.pool, "qc_external_audits", "AUD")
-		if err != nil {
-			return ExternalAudit{}, err
-		}
-	}
 	var out ExternalAudit
-	err := s.pool.QueryRow(ctx, `
+	_, err := s.saveWithBusinessID(ctx, in.BusinessID, "qc_external_audits", "AUD", func(q dbtx, id string, fresh bool) error {
+		return q.QueryRow(ctx, `
 		INSERT INTO qc_external_audits (business_id, audit_type, body, description, audit_date, status)
 		VALUES (
 			$1, $2, COALESCE($3::text, ''), COALESCE($4::text, ''),
@@ -95,9 +88,11 @@ func (s *Store) UpsertExternalAudit(ctx context.Context, in UpsertExternalAuditI
 			description = COALESCE($4::text, qc_external_audits.description),
 			audit_date = EXCLUDED.audit_date,
 			status = COALESCE($6::text, qc_external_audits.status)
+		WHERE NOT $7::boolean
 		RETURNING business_id, audit_type, body, description, audit_date::text, status, created_at`,
-		id, auditType, trimOptional(in.Body), trimOptional(in.Description), date, blankToNil(in.Status),
-	).Scan(&out.BusinessID, &out.AuditType, &out.Body, &out.Description, &out.AuditDate, &out.Status, &out.CreatedAt)
+			id, auditType, trimOptional(in.Body), trimOptional(in.Description), date, blankToNil(in.Status), fresh,
+		).Scan(&out.BusinessID, &out.AuditType, &out.Body, &out.Description, &out.AuditDate, &out.Status, &out.CreatedAt)
+	})
 	return out, err
 }
 

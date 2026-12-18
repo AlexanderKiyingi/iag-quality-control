@@ -237,13 +237,10 @@ func (s *Store) UpsertSpecification(ctx context.Context, in UpsertSpecificationI
 	if err != nil {
 		return Specification{}, err
 	}
-	id := strings.TrimSpace(in.BusinessID)
-	if id == "" {
-		if id, err = nextBusinessID(ctx, s.pool, "qc_specifications", "SPEC"); err != nil {
-			return Specification{}, err
-		}
-	}
-	rows, err := s.pool.Query(ctx, `
+	var out Specification
+	_, err = s.saveWithBusinessID(ctx, in.BusinessID, "qc_specifications", "SPEC", func(q dbtx, id string, fresh bool) error {
+		var err error
+		out, err = scanSpecification(q.QueryRow(ctx, `
 		INSERT INTO qc_specifications (
 			business_id, stage, parameter, grade, label, unit, lsl, usl, target,
 			action_on_fail, active, notes, attrs, updated_by, change_reason, updated_at
@@ -271,22 +268,18 @@ func (s *Store) UpsertSpecification(ctx context.Context, in UpsertSpecificationI
 			updated_by = EXCLUDED.updated_by,
 			change_reason = EXCLUDED.change_reason,
 			updated_at = NOW()
+		WHERE NOT $16::boolean
 		RETURNING `+specCols,
-		id, stage, parameter, trimOptional(in.Grade), trimOptional(in.Label), trimOptional(in.Unit),
-		lsl, usl, target, action, in.Active, in.Notes, attrsOptional(in.Attrs),
-		strings.TrimSpace(in.Actor), strings.TrimSpace(in.ChangeReason),
-	)
+			id, stage, parameter, trimOptional(in.Grade), trimOptional(in.Label), trimOptional(in.Unit),
+			lsl, usl, target, action, in.Active, in.Notes, attrsOptional(in.Attrs),
+			strings.TrimSpace(in.Actor), strings.TrimSpace(in.ChangeReason), fresh,
+		))
+		return err
+	})
 	if err != nil {
-		return Specification{}, specWriteErr(err)
+		return Specification{}, specWriteErr(notFoundIfNoRows(err))
 	}
-	defer rows.Close()
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return Specification{}, specWriteErr(err)
-		}
-		return Specification{}, ErrNotFound
-	}
-	return scanSpecification(rows)
+	return out, nil
 }
 
 /*
@@ -495,9 +488,10 @@ spec, a hold on the batch or lot.
 
 Idempotent per source record: qc_non_conformances.auto_source is unique, so the
 NC insert does nothing when this record already raised one, and the hold insert
-selects FROM the NC insert — no new NC, no new hold. One statement, because the
-store has no transactions, and because two statements could leave an NC whose
-hold never happened.
+selects FROM the NC insert — no new NC, no new hold. One statement, because two
+statements could leave an NC whose hold never happened. It runs in a short
+transaction that holds the NCR and HLD series locks, so its numbers cannot be
+taken by another save between allocation and insert.
 
 Correcting the record back to pass does NOT release anything. Clearing a hold is
 a person's decision, recorded as a release.
@@ -506,14 +500,6 @@ func (s *Store) raiseAutoActions(ctx context.Context, in autoActionInput) (*Auto
 	ev := in.Evaluation
 	if ev.Verdict != domain.VerdictFail || ev.Action == "" || ev.Action == domain.ActionNone {
 		return nil, nil
-	}
-	ncID, err := nextBusinessID(ctx, s.pool, "qc_non_conformances", "NCR")
-	if err != nil {
-		return nil, err
-	}
-	holdID, err := nextBusinessID(ctx, s.pool, "qc_hold_events", "HLD")
-	if err != nil {
-		return nil, err
 	}
 	failed := ev.FailedEntries()
 	parts := make([]string, 0, len(failed))
@@ -539,7 +525,22 @@ func (s *Store) raiseAutoActions(ctx context.Context, in autoActionInput) (*Auto
 	reason := "Out of specification: " + strings.Join(parts, "; ")
 	var outNC, outHold *string
 	var created bool
-	err = s.pool.QueryRow(ctx, `
+	err := func() error {
+		tx, err := s.pool.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		now := time.Now()
+		ncID, err := allocBusinessID(ctx, tx, "qc_non_conformances", "NCR", now)
+		if err != nil {
+			return err
+		}
+		holdID, err := allocBusinessID(ctx, tx, "qc_hold_events", "HLD", now)
+		if err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `
 		WITH nc AS (
 			INSERT INTO qc_non_conformances (
 				business_id, raised_date, source_ref, title, severity, status, description,
@@ -562,9 +563,13 @@ func (s *Store) raiseAutoActions(ctx context.Context, in autoActionInput) (*Auto
 		                (SELECT business_id FROM qc_non_conformances WHERE auto_source = $2)),
 		       (SELECT business_id FROM hold),
 		       EXISTS (SELECT 1 FROM nc)`,
-		ncID, in.SourceRef, title, severity, reason, attrs, in.Actor,
-		holdID, in.HoldRef, reason, specIDs(failed), ev.Action == domain.ActionHold,
-	).Scan(&outNC, &outHold, &created)
+			ncID, in.SourceRef, title, severity, reason, attrs, in.Actor,
+			holdID, in.HoldRef, reason, specIDs(failed), ev.Action == domain.ActionHold,
+		).Scan(&outNC, &outHold, &created); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
+	}()
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrAutoActions, err)
 	}

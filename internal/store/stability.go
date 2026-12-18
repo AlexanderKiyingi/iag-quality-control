@@ -80,14 +80,10 @@ func (s *Store) UpsertStabilityStudy(ctx context.Context, in UpsertStabilityStud
 	if product == "" {
 		return StabilityStudy{}, ErrBadInput
 	}
-	id := strings.TrimSpace(in.BusinessID)
-	if id == "" {
+	var out StabilityStudy
+	_, err := s.saveWithBusinessID(ctx, in.BusinessID, "qc_stability_studies", "STB", func(q dbtx, id string, fresh bool) error {
 		var err error
-		if id, err = nextBusinessID(ctx, s.pool, "qc_stability_studies", "STB"); err != nil {
-			return StabilityStudy{}, err
-		}
-	}
-	rows, err := s.pool.Query(ctx, `
+		out, err = scanStabilityStudy(q.QueryRow(ctx, `
 		INSERT INTO qc_stability_studies (
 			business_id, start_date, product, storage_condition, duration_days,
 			next_pull_date, tests_scheduled, owner, status, notes, attachments, attrs, updated_at
@@ -115,22 +111,18 @@ func (s *Store) UpsertStabilityStudy(ctx context.Context, in UpsertStabilityStud
 			attrs = CASE WHEN $12::jsonb IS NULL THEN qc_stability_studies.attrs
 			             ELSE qc_stability_studies.attrs || $12::jsonb END,
 			updated_at = NOW()
+		WHERE NOT $13::boolean
 		RETURNING `+stabilityCols,
-		id, in.StartDate, product, trimOptional(in.StorageCondition), in.DurationDays,
-		in.NextPullDate, trimOptional(in.TestsScheduled), trimOptional(in.Owner),
-		blankToNil(in.Status), in.Notes, in.Attachments, attrsOptional(in.Attrs),
-	)
+			id, in.StartDate, product, trimOptional(in.StorageCondition), in.DurationDays,
+			in.NextPullDate, trimOptional(in.TestsScheduled), trimOptional(in.Owner),
+			blankToNil(in.Status), in.Notes, in.Attachments, attrsOptional(in.Attrs), fresh,
+		))
+		return err
+	})
 	if err != nil {
-		return StabilityStudy{}, err
+		return StabilityStudy{}, notFoundIfNoRows(err)
 	}
-	defer rows.Close()
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return StabilityStudy{}, err
-		}
-		return StabilityStudy{}, ErrNotFound
-	}
-	return scanStabilityStudy(rows)
+	return out, nil
 }
 
 func scanStabilityStudy(rows interface{ Scan(...any) error }) (StabilityStudy, error) {

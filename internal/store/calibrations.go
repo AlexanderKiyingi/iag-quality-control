@@ -128,9 +128,9 @@ OverdueInstrumentsCount (compliance.go) both read qc_instruments.next_cal_date.
 Keeping those columns in step here means neither query has to change and neither
 gets slower.
 
-It is one statement rather than a transaction on purpose: nothing in this
-package opens a transaction, a single statement is atomic anyway, and it is one
-round trip instead of three.
+It is one statement rather than several: a single statement is atomic anyway,
+and it is one round trip instead of three. (When the id is allocated here, the
+statement runs in the short transaction that holds the CAL series lock.)
 
 The `i.last_cal_date <= ins.cal_date` guard makes it latest-event-wins, so
 back-filling historic calibrations cannot drag the due date backwards and
@@ -143,18 +143,13 @@ func (s *Store) CreateInstrumentCalibration(ctx context.Context, in CreateCalibr
 	if instrumentID == "" && instrumentName == "" {
 		return InstrumentCalibration{}, ErrBadInput
 	}
-	id := strings.TrimSpace(in.BusinessID)
-	if id == "" {
-		var err error
-		if id, err = nextBusinessID(ctx, s.pool, "qc_instrument_calibrations", "CAL"); err != nil {
-			return InstrumentCalibration{}, err
-		}
-	}
 	status := normalizeCalStatus(in.Status)
 	if status == "" {
 		status = "current"
 	}
-	rows, err := s.pool.Query(ctx, `
+	var out InstrumentCalibration
+	_, err := s.saveWithBusinessID(ctx, in.BusinessID, "qc_instrument_calibrations", "CAL", func(q dbtx, id string, _ bool) error {
+		rows, err := q.Query(ctx, `
 		WITH ins AS (
 			INSERT INTO qc_instrument_calibrations (
 				business_id, instrument_id, instrument_name, serial_ref, cal_date,
@@ -182,21 +177,30 @@ func (s *Store) CreateInstrumentCalibration(ctx context.Context, in CreateCalibr
 		       standard_ref, performed_by, next_due::text, result, status, notes, attachments,
 		       attrs, created_at, updated_at
 		FROM ins`,
-		id, instrumentID, instrumentName, strings.TrimSpace(in.SerialRef), strings.TrimSpace(in.CalDate),
-		strings.TrimSpace(in.StandardRef), strings.TrimSpace(in.PerformedBy), strings.TrimSpace(in.NextDue),
-		normalizeCalResult(in.Result), status, in.Notes, in.Attachments, attrsOptional(in.Attrs),
-	)
+			id, instrumentID, instrumentName, strings.TrimSpace(in.SerialRef), strings.TrimSpace(in.CalDate),
+			strings.TrimSpace(in.StandardRef), strings.TrimSpace(in.PerformedBy), strings.TrimSpace(in.NextDue),
+			normalizeCalResult(in.Result), status, in.Notes, in.Attachments, attrsOptional(in.Attrs),
+		)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		if !rows.Next() {
+			if err := rows.Err(); err != nil {
+				return err
+			}
+			return ErrNotFound
+		}
+		if out, err = scanCalibration(rows); err != nil {
+			return err
+		}
+		rows.Close()
+		return rows.Err()
+	})
 	if err != nil {
 		return InstrumentCalibration{}, err
 	}
-	defer rows.Close()
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return InstrumentCalibration{}, err
-		}
-		return InstrumentCalibration{}, ErrNotFound
-	}
-	return scanCalibration(rows)
+	return out, nil
 }
 
 func scanCalibration(rows interface{ Scan(...any) error }) (InstrumentCalibration, error) {

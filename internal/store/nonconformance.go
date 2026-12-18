@@ -33,16 +33,16 @@ type NonConformance struct {
 // UpsertNonConformanceInput is the write shape. Title is required; the optional
 // fields follow the nil/""/value contract in optional.go.
 type UpsertNonConformanceInput struct {
-	BusinessID  string
-	Title       string
-	RaisedDate  *string
-	SourceRef   *string
-	Severity    *string
-	Owner       *string
-	Status      *string
-	Description *string
-	RootCause   *string
-	Attachments *string
+	BusinessID   string
+	Title        string
+	RaisedDate   *string
+	SourceRef    *string
+	Severity     *string
+	Owner        *string
+	Status       *string
+	Description  *string
+	RootCause    *string
+	Attachments  *string
 	Attrs        map[string]any
 	Actor        string
 	ChangeReason string
@@ -101,13 +101,10 @@ func (s *Store) UpsertNonConformance(ctx context.Context, in UpsertNonConformanc
 	if err := s.guardWrite(ctx, "non-conformances", "qc_non_conformances", "business_id", id, in.ChangeReason); err != nil {
 		return NonConformance{}, err
 	}
-	if id == "" {
+	var out NonConformance
+	_, err := s.saveWithBusinessID(ctx, id, "qc_non_conformances", "NCR", func(q dbtx, id string, fresh bool) error {
 		var err error
-		if id, err = nextBusinessID(ctx, s.pool, "qc_non_conformances", "NCR"); err != nil {
-			return NonConformance{}, err
-		}
-	}
-	rows, err := s.pool.Query(ctx, `
+		out, err = scanNonConformance(q.QueryRow(ctx, `
 		INSERT INTO qc_non_conformances (
 			business_id, raised_date, source_ref, title, severity, owner,
 			status, description, root_cause, attachments, attrs, updated_by, change_reason, updated_at
@@ -134,22 +131,19 @@ func (s *Store) UpsertNonConformance(ctx context.Context, in UpsertNonConformanc
 			updated_by = EXCLUDED.updated_by,
 			change_reason = EXCLUDED.change_reason,
 			updated_at = NOW()
+		WHERE NOT $14::boolean
 		RETURNING `+nonConformanceCols,
-		id, in.RaisedDate, trimOptional(in.SourceRef), title, blankToNil(in.Severity),
-		trimOptional(in.Owner), blankToNil(in.Status), in.Description, in.RootCause,
-		in.Attachments, attrsOptional(in.Attrs), strings.TrimSpace(in.Actor), strings.TrimSpace(in.ChangeReason),
-	)
+			id, in.RaisedDate, trimOptional(in.SourceRef), title, blankToNil(in.Severity),
+			trimOptional(in.Owner), blankToNil(in.Status), in.Description, in.RootCause,
+			in.Attachments, attrsOptional(in.Attrs), strings.TrimSpace(in.Actor), strings.TrimSpace(in.ChangeReason),
+			fresh,
+		))
+		return err
+	})
 	if err != nil {
-		return NonConformance{}, err
+		return NonConformance{}, notFoundIfNoRows(err)
 	}
-	defer rows.Close()
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return NonConformance{}, err
-		}
-		return NonConformance{}, ErrNotFound
-	}
-	return scanNonConformance(rows)
+	return out, nil
 }
 
 func scanNonConformance(rows interface{ Scan(...any) error }) (NonConformance, error) {

@@ -145,14 +145,13 @@ func (s *Store) UpsertIncomingInspection(ctx context.Context, in UpsertIncomingI
 	var prev IncomingInspection
 	var exists bool
 	var err error
-	if id == "" {
-		if id, err = nextBusinessID(ctx, s.pool, "qc_incoming_inspections", "IIN"); err != nil {
+	// A new inspection (no id) is numbered when it is saved below.
+	if id != "" {
+		if prev, exists, err = s.getIncomingInspection(ctx, id); err != nil {
 			return IncomingInspection{}, err
+		} else if exists && strings.TrimSpace(in.ChangeReason) == "" {
+			return IncomingInspection{}, ErrReasonRequired
 		}
-	} else if prev, exists, err = s.getIncomingInspection(ctx, id); err != nil {
-		return IncomingInspection{}, err
-	} else if exists && strings.TrimSpace(in.ChangeReason) == "" {
-		return IncomingInspection{}, ErrReasonRequired
 	}
 
 	moisture := prev.MoisturePct
@@ -236,7 +235,10 @@ func (s *Store) UpsertIncomingInspection(ctx context.Context, in UpsertIncomingI
 		status = &hold
 	}
 
-	rows, err := s.pool.Query(ctx, `
+	var item IncomingInspection
+	_, err = s.saveWithBusinessID(ctx, id, "qc_incoming_inspections", "IIN", func(q dbtx, id string, fresh bool) error {
+		var err error
+		item, err = scanIncomingInspection(q.QueryRow(ctx, `
 		INSERT INTO qc_incoming_inspections (
 			business_id, inspected_at, source_lot, item_ref, sample_size, moisture_pct,
 			defect_count, inspector, result, status, notes, attachments, attrs,
@@ -280,30 +282,20 @@ func (s *Store) UpsertIncomingInspection(ctx context.Context, in UpsertIncomingI
 			accept_number = EXCLUDED.accept_number, reject_number = EXCLUDED.reject_number,
 			sampling_note = EXCLUDED.sampling_note,
 			updated_at = NOW()
+		WHERE NOT $28::boolean
 		RETURNING `+incomingInspectionCols,
-		id, in.InspectedAt, sourceLot, trimOptional(in.ItemRef), sampleSize, in.MoisturePct,
-		in.DefectCount, trimOptional(in.Inspector), result,
-		status, in.Notes, in.Attachments, attrsOptional(in.Attrs),
-		ev.Verdict, ev.EntriesJSON(), trimOptional(in.OverrideReason), strings.TrimSpace(in.Actor),
-		strings.TrimSpace(in.ChangeReason),
-		trimOptional(in.SupplierRef), trimOptional(in.PORef), trimOptional(in.ReceiptRef),
-		lotSize, level, aql, planInt(plan, true), planInt(plan, false), planNote(plan),
-	)
+			id, in.InspectedAt, sourceLot, trimOptional(in.ItemRef), sampleSize, in.MoisturePct,
+			in.DefectCount, trimOptional(in.Inspector), result,
+			status, in.Notes, in.Attachments, attrsOptional(in.Attrs),
+			ev.Verdict, ev.EntriesJSON(), trimOptional(in.OverrideReason), strings.TrimSpace(in.Actor),
+			strings.TrimSpace(in.ChangeReason),
+			trimOptional(in.SupplierRef), trimOptional(in.PORef), trimOptional(in.ReceiptRef),
+			lotSize, level, aql, planInt(plan, true), planInt(plan, false), planNote(plan), fresh,
+		))
+		return err
+	})
 	if err != nil {
-		return IncomingInspection{}, err
-	}
-	item, err := func() (IncomingInspection, error) {
-		defer rows.Close()
-		if !rows.Next() {
-			if err := rows.Err(); err != nil {
-				return IncomingInspection{}, err
-			}
-			return IncomingInspection{}, ErrNotFound
-		}
-		return scanIncomingInspection(rows)
-	}()
-	if err != nil {
-		return IncomingInspection{}, err
+		return IncomingInspection{}, notFoundIfNoRows(err)
 	}
 	auto, err := s.raiseAutoActions(ctx, autoActionInput{
 		SourceRef: item.BusinessID, SourceKind: "incoming inspection", HoldRef: item.SourceLot,
