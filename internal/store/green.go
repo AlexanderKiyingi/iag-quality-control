@@ -134,10 +134,6 @@ func (s *Store) CreateGreenGrading(ctx context.Context, in CreateGreenGradingInp
 		return GreenGrading{}, err
 	}
 
-	id, err := nextBusinessID(ctx, s.pool, "qc_green_gradings", "GRN")
-	if err != nil {
-		return GreenGrading{}, err
-	}
 	defects, _ := json.Marshal(nonNilInts(in.Defects))
 	screens, _ := json.Marshal(nonNilFloats(in.Screens))
 	result, _ := json.Marshal(res)
@@ -147,7 +143,10 @@ func (s *Store) CreateGreenGrading(ctx context.Context, in CreateGreenGradingInp
 	if grader == "" {
 		grader = actor
 	}
-	row := s.pool.QueryRow(ctx, `
+	var item GreenGrading
+	_, err = s.saveWithBusinessID(ctx, "", "qc_green_gradings", "GRN", func(q dbtx, id string, _ bool) error {
+		var err error
+		item, err = scanGreen(q.QueryRow(ctx, `
 		INSERT INTO qc_green_gradings (business_id, sample_business_id, batch_business_id, sample_grams,
 			moisture_pct, water_activity, density_g_l, quakers, color, odor, defects, screens, result,
 			metrics, full_defects, sca_grade, grader, stage, grade_target, verdict, evaluation, notes,
@@ -155,11 +154,12 @@ func (s *Store) CreateGreenGrading(ctx context.Context, in CreateGreenGradingInp
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12::jsonb,$13::jsonb,$14::jsonb,$15,$16,$17,
 			$18,$19,$20,$21::jsonb,$22,$23)
 		RETURNING `+greenCols,
-		id, sample.BusinessID, sample.BatchBusinessID, gin.SampleGrams, in.MoisturePct, in.WaterActivity,
-		in.DensityGL, in.Quakers, strings.TrimSpace(in.Color), strings.TrimSpace(in.Odor), defects, screens,
-		result, metrics, res.TotalPer350, res.Grade, grader, stage, target, ev.Verdict, ev.EntriesJSON(),
-		in.Notes, actor)
-	item, err := scanGreen(row)
+			id, sample.BusinessID, sample.BatchBusinessID, gin.SampleGrams, in.MoisturePct, in.WaterActivity,
+			in.DensityGL, in.Quakers, strings.TrimSpace(in.Color), strings.TrimSpace(in.Odor), defects, screens,
+			result, metrics, res.TotalPer350, res.Grade, grader, stage, target, ev.Verdict, ev.EntriesJSON(),
+			in.Notes, actor))
+		return err
+	})
 	if err != nil {
 		return GreenGrading{}, fmt.Errorf("create green grading: %w", err)
 	}

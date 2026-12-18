@@ -20,10 +20,6 @@ func (s *Store) CreateCupping(ctx context.Context, in CreateCuppingInput) (Cuppi
 	if err != nil {
 		return CuppingSession{}, err
 	}
-	businessID, err := nextBusinessID(ctx, s.pool, "qc_cupping_sessions", "CUP")
-	if err != nil {
-		return CuppingSession{}, err
-	}
 	sheets, err := normalizePanel(in.Scores, domain.FormSCA2004, 5)
 	if err != nil {
 		return CuppingSession{}, err
@@ -70,7 +66,8 @@ func (s *Store) CreateCupping(ctx context.Context, in CreateCuppingInput) (Cuppi
 	// session whose sheets failed to save would report a panel mean nobody can
 	// see the parts of. The sheets' FK to the session is checked at the end of
 	// the statement, after the session row exists.
-	err = s.pool.QueryRow(ctx, `
+	_, err = s.saveWithBusinessID(ctx, "", "qc_cupping_sessions", "CUP", func(q dbtx, businessID string, _ bool) error {
+		return q.QueryRow(ctx, `
 		WITH sess AS (
 			INSERT INTO qc_cupping_sessions (
 				business_id, sample_business_id, batch_business_id, session_date, scorers,
@@ -96,17 +93,18 @@ func (s *Store) CreateCupping(ctx context.Context, in CreateCuppingInput) (Cuppi
 				overall float8, defect_cat1 int, defect_cat2 int, total_score float8, notes text)
 		)
 		SELECT * FROM sess`,
-		businessID, sample.BusinessID, sample.BatchBusinessID, sessionDate, scorersJSON,
-		in.Fragrance, in.Flavor, in.Aftertaste, in.Acidity, in.Body, in.Balance,
-		in.Uniformity, in.CleanCup, in.Sweetness, in.Overall,
-		in.DefectCat1, in.DefectCat2, total, strings.TrimSpace(in.Notes),
-		attrsOptional(in.Attrs), sheetsJSON,
-	).Scan(
-		&out.BusinessID, &out.SampleBusinessID, &out.BatchBusinessID, &out.SessionDate, &scorersJSON,
-		&out.Fragrance, &out.Flavor, &out.Aftertaste, &out.Acidity, &out.Body, &out.Balance,
-		&out.Uniformity, &out.CleanCup, &out.Sweetness, &out.Overall,
-		&out.DefectCat1, &out.DefectCat2, &out.TotalScore, &out.Notes, &out.Status, &cuppingAttrs,
-	)
+			businessID, sample.BusinessID, sample.BatchBusinessID, sessionDate, scorersJSON,
+			in.Fragrance, in.Flavor, in.Aftertaste, in.Acidity, in.Body, in.Balance,
+			in.Uniformity, in.CleanCup, in.Sweetness, in.Overall,
+			in.DefectCat1, in.DefectCat2, total, strings.TrimSpace(in.Notes),
+			attrsOptional(in.Attrs), sheetsJSON,
+		).Scan(
+			&out.BusinessID, &out.SampleBusinessID, &out.BatchBusinessID, &out.SessionDate, &scorersJSON,
+			&out.Fragrance, &out.Flavor, &out.Aftertaste, &out.Acidity, &out.Body, &out.Balance,
+			&out.Uniformity, &out.CleanCup, &out.Sweetness, &out.Overall,
+			&out.DefectCat1, &out.DefectCat2, &out.TotalScore, &out.Notes, &out.Status, &cuppingAttrs,
+		)
+	})
 	if err != nil {
 		return CuppingSession{}, fmt.Errorf("create cupping: %w", err)
 	}

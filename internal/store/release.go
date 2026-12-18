@@ -128,12 +128,6 @@ func (s *Store) UpsertReleaseDecision(ctx context.Context, in UpsertReleaseDecis
 		return ReleaseDecision{}, false, ErrBadInput
 	}
 	id := strings.TrimSpace(in.BusinessID)
-	if id == "" {
-		var err error
-		if id, err = nextBusinessID(ctx, s.pool, "qc_release_decisions", "REL"); err != nil {
-			return ReleaseDecision{}, false, err
-		}
-	}
 	if err := s.guardWrite(ctx, "release-decisions", "qc_release_decisions", "business_id", id, in.ChangeReason); err != nil {
 		return ReleaseDecision{}, false, err
 	}
@@ -142,7 +136,11 @@ func (s *Store) UpsertReleaseDecision(ctx context.Context, in UpsertReleaseDecis
 		normalised := NormalizeReleaseDecision(*in.Decision)
 		decision = blankToNil(&normalised)
 	}
-	rows, err := s.pool.Query(ctx, `
+	var item ReleaseDecision
+	var prev string
+	_, err := s.saveWithBusinessID(ctx, id, "qc_release_decisions", "REL", func(q dbtx, id string, fresh bool) error {
+		var err error
+		item, prev, err = scanReleaseDecision(q.QueryRow(ctx, `
 		WITH prev AS (
 			SELECT decision FROM qc_release_decisions WHERE business_id = $1
 		), up AS (
@@ -172,26 +170,19 @@ func (s *Store) UpsertReleaseDecision(ctx context.Context, in UpsertReleaseDecis
 				updated_by = EXCLUDED.updated_by,
 				change_reason = EXCLUDED.change_reason,
 				updated_at = NOW()
+			WHERE NOT $14::boolean
 			RETURNING `+releaseCols+`
 		)
 		SELECT up.*, COALESCE((SELECT decision FROM prev), '') AS prev_decision FROM up`,
-		id, in.DecisionDate, batchRef, trimOptional(in.Product), trimOptional(in.CheckRefs),
-		trimOptional(in.DecidedBy), decision, blankToNil(in.Status), in.Notes,
-		in.Attachments, attrsOptional(in.Attrs), strings.TrimSpace(in.Actor), strings.TrimSpace(in.ChangeReason),
-	)
+			id, in.DecisionDate, batchRef, trimOptional(in.Product), trimOptional(in.CheckRefs),
+			trimOptional(in.DecidedBy), decision, blankToNil(in.Status), in.Notes,
+			in.Attachments, attrsOptional(in.Attrs), strings.TrimSpace(in.Actor), strings.TrimSpace(in.ChangeReason),
+			fresh,
+		), true)
+		return err
+	})
 	if err != nil {
-		return ReleaseDecision{}, false, err
-	}
-	defer rows.Close()
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return ReleaseDecision{}, false, err
-		}
-		return ReleaseDecision{}, false, ErrNotFound
-	}
-	item, prev, err := scanReleaseDecision(rows, true)
-	if err != nil {
-		return ReleaseDecision{}, false, err
+		return ReleaseDecision{}, false, notFoundIfNoRows(err)
 	}
 	return item, item.Decision != "" && item.Decision != prev, nil
 }

@@ -27,17 +27,17 @@ var (
 )
 
 type CertificationRequest struct {
-	BusinessID      string     `json:"business_id"`
-	BatchBusinessID string     `json:"batch_business_id"`
-	LotBusinessID   string     `json:"lot_business_id"`
-	CoaNumber       string     `json:"coa_number"`
-	DocumentRef     string     `json:"document_ref"`
-	Status          string     `json:"status"`
-	Stage           string     `json:"stage"`
-	RequestedBy     string     `json:"requested_by"`
-	RequestedAt     time.Time  `json:"requested_at"`
-	CompletedAt     *time.Time `json:"completed_at,omitempty"`
-	Notes           string     `json:"notes"`
+	BusinessID      string                  `json:"business_id"`
+	BatchBusinessID string                  `json:"batch_business_id"`
+	LotBusinessID   string                  `json:"lot_business_id"`
+	CoaNumber       string                  `json:"coa_number"`
+	DocumentRef     string                  `json:"document_ref"`
+	Status          string                  `json:"status"`
+	Stage           string                  `json:"stage"`
+	RequestedBy     string                  `json:"requested_by"`
+	RequestedAt     time.Time               `json:"requested_at"`
+	CompletedAt     *time.Time              `json:"completed_at,omitempty"`
+	Notes           string                  `json:"notes"`
 	Approvals       []CertificationApproval `json:"approvals,omitempty"`
 }
 
@@ -82,26 +82,23 @@ func (s *Store) CreateCertificationRequest(ctx context.Context, in CreateCertifi
 		return CertificationRequest{}, fmt.Errorf("%w: moisture and cup score required", ErrBadInput)
 	}
 
-	businessID, err := nextBusinessID(ctx, s.pool, "qc_certification_requests", "CERT")
-	if err != nil {
-		return CertificationRequest{}, err
-	}
-
 	var out CertificationRequest
-	err = s.pool.QueryRow(ctx, `
+	_, err = s.saveWithBusinessID(ctx, "", "qc_certification_requests", "CERT", func(q dbtx, businessID string, _ bool) error {
+		return q.QueryRow(ctx, `
 		INSERT INTO qc_certification_requests (
 			business_id, batch_business_id, lot_business_id, coa_number, document_ref,
 			status, stage, requested_by, notes
 		) VALUES ($1,$2,$3,$4,$5,'pending',$6,$7,$8)
 		RETURNING business_id, batch_business_id, lot_business_id, coa_number, document_ref,
 		          status, stage, requested_by, requested_at, completed_at, notes`,
-		businessID, bid, strings.TrimSpace(in.LotBusinessID), strings.TrimSpace(in.CoaNumber),
-		strings.TrimSpace(in.DocumentRef), CertStageQCReview, strings.TrimSpace(in.RequestedBy),
-		strings.TrimSpace(in.Notes),
-	).Scan(
-		&out.BusinessID, &out.BatchBusinessID, &out.LotBusinessID, &out.CoaNumber, &out.DocumentRef,
-		&out.Status, &out.Stage, &out.RequestedBy, &out.RequestedAt, &out.CompletedAt, &out.Notes,
-	)
+			businessID, bid, strings.TrimSpace(in.LotBusinessID), strings.TrimSpace(in.CoaNumber),
+			strings.TrimSpace(in.DocumentRef), CertStageQCReview, strings.TrimSpace(in.RequestedBy),
+			strings.TrimSpace(in.Notes),
+		).Scan(
+			&out.BusinessID, &out.BatchBusinessID, &out.LotBusinessID, &out.CoaNumber, &out.DocumentRef,
+			&out.Status, &out.Stage, &out.RequestedBy, &out.RequestedAt, &out.CompletedAt, &out.Notes,
+		)
+	})
 	if err != nil {
 		return CertificationRequest{}, fmt.Errorf("create certification: %w", err)
 	}
