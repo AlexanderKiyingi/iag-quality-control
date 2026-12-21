@@ -182,7 +182,7 @@ func (s *Store) CreateLabMeasurement(ctx context.Context, in CreateLabMeasuremen
 		grade = attrString(sample.Attrs, "grade")
 	}
 	value := parseMeasurementValue(in.Value)
-	ev, err := s.Evaluate(ctx, stage, grade, []Reading{{Parameter: parameter, Raw: in.Value, Value: value}})
+	ev, err := s.Evaluate(ctx, stage, grade, []Reading{{Parameter: parameter, Raw: in.Value, Value: value, Unit: in.Unit}})
 	if err != nil {
 		return LabMeasurement{}, err
 	}
@@ -214,7 +214,7 @@ func (s *Store) CreateLabMeasurement(ctx context.Context, in CreateLabMeasuremen
 		)
 		RETURNING `+measurementCols,
 			id, sampleID, sample.BatchBusinessID, parameter, strings.TrimSpace(in.Value),
-			value, strings.TrimSpace(in.Unit), strings.TrimSpace(in.SpecLimit),
+			value, canonicalUnit(in.Unit), strings.TrimSpace(in.SpecLimit),
 			strings.TrimSpace(in.MethodID), strings.TrimSpace(in.Analyst), resultText,
 			status, in.Notes, in.Attachments, strings.TrimSpace(in.ReportedAt), attrsOptional(in.Attrs),
 			stage, ev.Verdict, ev.EntriesJSON(), strings.TrimSpace(in.OverrideReason),

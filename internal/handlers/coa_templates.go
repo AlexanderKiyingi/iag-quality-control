@@ -43,15 +43,26 @@ func (h *QC) coaLayout(ctx context.Context, t store.CoATemplate, batch, customer
 				row.Unit = r.Unit
 			}
 		}
+		// Print the catalogue symbol (pct → %, degC → °C), not the code.
+		row.Unit = store.UnitSymbol(row.Unit)
 		if f.ShowSpec {
 			spec, err := h.Store.ResolveSpec(ctx, "finished", f.Parameter, grade)
 			switch {
 			case err == nil:
 				row.Spec = specBand(spec.LSL, spec.USL)
 				if tested {
-					row.Verdict = "pass"
-					if (spec.LSL != nil && r.Value < *spec.LSL) || (spec.USL != nil && r.Value > *spec.USL) {
+					// Judge in the spec's unit: a reading in another unit of the
+					// same family is converted; one that cannot be compared is
+					// reported as such rather than passed or failed.
+					val := r.Value
+					judged, _, unitOK := store.ReadingInSpecUnit(&val, r.Unit, spec.Unit)
+					switch {
+					case !unitOK:
+						row.Verdict = "unit mismatch"
+					case (spec.LSL != nil && *judged < *spec.LSL) || (spec.USL != nil && *judged > *spec.USL):
 						row.Verdict = "fail"
+					default:
+						row.Verdict = "pass"
 					}
 				}
 			case !errors.Is(err, store.ErrNotFound):

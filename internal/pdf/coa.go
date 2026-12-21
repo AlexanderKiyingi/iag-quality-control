@@ -149,7 +149,7 @@ func renderTemplatedCoA(d CoAData) ([]byte, error) {
 		widths := []float64{70, 40, 25}
 		headers := []string{"Parameter", "Result", "Unit"}
 		if showSpec {
-			widths = []float64{55, 30, 20, 45, 24}
+			widths = []float64{55, 30, 20, 40, 29}
 			headers = []string{"Parameter", "Result", "Unit", "Specification", "Verdict"}
 		}
 		pdf.SetFont("Arial", "B", 10)

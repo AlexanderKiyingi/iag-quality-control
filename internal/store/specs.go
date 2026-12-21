@@ -270,7 +270,7 @@ func (s *Store) UpsertSpecification(ctx context.Context, in UpsertSpecificationI
 			updated_at = NOW()
 		WHERE NOT $16::boolean
 		RETURNING `+specCols,
-			id, stage, parameter, trimOptional(in.Grade), trimOptional(in.Label), trimOptional(in.Unit),
+			id, stage, parameter, trimOptional(in.Grade), trimOptional(in.Label), canonicalUnitPtr(in.Unit),
 			lsl, usl, target, action, in.Active, in.Notes, attrsOptional(in.Attrs),
 			strings.TrimSpace(in.Actor), strings.TrimSpace(in.ChangeReason), fresh,
 		))
@@ -350,6 +350,9 @@ type Reading struct {
 	Parameter string
 	Raw       string
 	Value     *float64
+	// Unit is the unit the reading was taken in. Blank means "in the spec's
+	// unit", which is how every register behaves today.
+	Unit string
 }
 
 // EvaluationEntry records how one reading was judged — and against what, as
@@ -364,9 +367,13 @@ type EvaluationEntry struct {
 	Grade     string   `json:"grade,omitempty"`
 	LSL       *float64 `json:"lsl,omitempty"`
 	USL       *float64 `json:"usl,omitempty"`
-	Unit      string   `json:"unit,omitempty"`
-	Action    string   `json:"action,omitempty"`
-	Verdict   string   `json:"verdict"`
+	Unit      string   `json:"unit,omitempty"` // the spec's unit
+	// ReadingUnit and ConvertedValue are set only when the reading came in a
+	// different unit from the spec and was converted before judging.
+	ReadingUnit    string   `json:"reading_unit,omitempty"`
+	ConvertedValue *float64 `json:"converted_value,omitempty"`
+	Action         string   `json:"action,omitempty"`
+	Verdict        string   `json:"verdict"`
 }
 
 // Evaluation is the judgement of a whole record.
@@ -398,6 +405,29 @@ func (e Evaluation) FailedEntries() []EvaluationEntry {
 	return out
 }
 
+// judgeAgainstSpec fills an entry's verdict for one reading against its spec.
+// A reading in another unit of the spec's family is converted first; one that
+// cannot be compared gets unit_mismatch, never a pass or fail on the bare number.
+func judgeAgainstSpec(entry *EvaluationEntry, r Reading, spec Specification) {
+	entry.SpecID, entry.Stage, entry.Grade = spec.BusinessID, spec.Stage, spec.Grade
+	entry.LSL, entry.USL, entry.Unit, entry.Action = spec.LSL, spec.USL, spec.Unit, spec.ActionOnFail
+	judged, converted, unitOK := ReadingInSpecUnit(r.Value, r.Unit, spec.Unit)
+	if converted {
+		entry.ReadingUnit, entry.ConvertedValue = strings.TrimSpace(r.Unit), judged
+	}
+	switch {
+	case r.Value == nil:
+		entry.Verdict = domain.VerdictNotNumeric
+	case !unitOK:
+		entry.ReadingUnit = strings.TrimSpace(r.Unit)
+		entry.Verdict = domain.VerdictUnitMismatch
+	case domain.WithinBand(*judged, spec.LSL, spec.USL):
+		entry.Verdict = domain.VerdictPass
+	default:
+		entry.Verdict = domain.VerdictFail
+	}
+}
+
 // Evaluate judges readings against the specs for a stage and grade. Readings
 // with nothing in them are skipped — an empty field is not a measurement.
 func (s *Store) Evaluate(ctx context.Context, stage, grade string, readings []Reading) (Evaluation, error) {
@@ -415,18 +445,10 @@ func (s *Store) Evaluate(ctx context.Context, stage, grade string, readings []Re
 		case err != nil:
 			return Evaluation{}, err
 		default:
-			entry.SpecID, entry.Stage, entry.Grade = spec.BusinessID, spec.Stage, spec.Grade
-			entry.LSL, entry.USL, entry.Unit, entry.Action = spec.LSL, spec.USL, spec.Unit, spec.ActionOnFail
-			switch {
-			case r.Value == nil:
-				entry.Verdict = domain.VerdictNotNumeric
-			case domain.WithinBand(*r.Value, spec.LSL, spec.USL):
-				entry.Verdict = domain.VerdictPass
-			default:
-				entry.Verdict = domain.VerdictFail
-				if domain.ActionRank(spec.ActionOnFail) > domain.ActionRank(ev.Action) || ev.Action == "" {
-					ev.Action = spec.ActionOnFail
-				}
+			judgeAgainstSpec(&entry, r, spec)
+			if entry.Verdict == domain.VerdictFail &&
+				(domain.ActionRank(spec.ActionOnFail) > domain.ActionRank(ev.Action) || ev.Action == "") {
+				ev.Action = spec.ActionOnFail
 			}
 		}
 		ev.Entries = append(ev.Entries, entry)
@@ -589,9 +611,9 @@ func describeFailure(en EvaluationEntry) string {
 	if val == "" && en.Value != nil {
 		val = strconv.FormatFloat(*en.Value, 'f', -1, 64)
 	}
-	if en.Unit != "" && en.Unit != "%" {
-		val += " " + en.Unit
-	} else if en.Unit == "%" && !strings.HasSuffix(val, "%") {
+	if sym := UnitSymbol(en.Unit); sym != "" && sym != "%" {
+		val += " " + sym
+	} else if sym == "%" && !strings.HasSuffix(val, "%") {
 		val += "%"
 	}
 	var band []string
