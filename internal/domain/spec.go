@@ -8,6 +8,10 @@ const (
 	VerdictFail       = "fail"
 	VerdictNoSpec     = "no_spec"
 	VerdictNotNumeric = "not_numeric"
+	// VerdictUnitMismatch: the reading and the spec are in units that cannot
+	// be compared (different families, or a label the catalogue does not
+	// know). Neither a pass nor a fail is claimed.
+	VerdictUnitMismatch = "unit_mismatch"
 )
 
 // Spec actions, mirroring iag-production's prod_ccp_limits.action_on_fail.
@@ -54,6 +58,8 @@ func CombineVerdicts(verdicts []string) string {
 	switch {
 	case seen[VerdictFail]:
 		return VerdictFail
+	case seen[VerdictUnitMismatch]:
+		return VerdictUnitMismatch
 	case seen[VerdictPass]:
 		return VerdictPass
 	case seen[VerdictNotNumeric]:
