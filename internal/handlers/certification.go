@@ -8,6 +8,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/alvor-technologies/iag-platform-go/approvalchain"
+
 	"iag-quality-control/backend/internal/events"
 	"iag-quality-control/backend/internal/middleware"
 	"iag-quality-control/backend/internal/store"
@@ -41,7 +43,13 @@ func (h *QC) CreateCertificationRequest(c *gin.Context) {
 			return
 		}
 	}
+	chainKey, firstStage, err := h.certificationStart(c)
+	if chainDenied(c, err, "starts a certification") {
+		return
+	}
 	req, err := h.Store.CreateCertificationRequest(c.Request.Context(), store.CreateCertificationInput{
+		ChainKey:        chainKey,
+		InitialStage:    firstStage,
 		BatchBusinessID: body.BatchBusinessID,
 		LotBusinessID:   body.LotBusinessID,
 		CoaNumber:       body.CoaNumber,
@@ -99,12 +107,30 @@ func (h *QC) ApproveCertification(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not check the signature"})
 		return
 	}
-	req, coa, issued, err := h.Store.ApproveCertificationStage(c.Request.Context(), store.ApproveCertificationInput{
+	in := store.ApproveCertificationInput{
 		RequestBusinessID: c.Param("id"),
 		Approver:          signer.Email,
 		Decision:          body.Decision,
 		Notes:             body.Notes,
-	})
+	}
+	if h.Chains != nil {
+		// The caller must hold the desk this stage is, on the chain version
+		// the request began on. A request that is not pending or does not
+		// exist is left to the store to report, as before.
+		cur, err := h.Store.GetCertificationRequest(c.Request.Context(), c.Param("id"))
+		if err == nil && cur.Status == "pending" {
+			next, err := h.certificationStep(c, cur, signer.Email)
+			if errors.Is(err, approvalchain.ErrWrongDesk) {
+				c.JSON(http.StatusConflict, gin.H{"error": "this request is on a stage its approval chain no longer has"})
+				return
+			}
+			if chainDenied(c, err, "approves this certification stage") {
+				return
+			}
+			in.ExpectStage, in.NextStage = cur.Stage, next
+		}
+	}
+	req, coa, issued, err := h.Store.ApproveCertificationStage(c.Request.Context(), in)
 	if respondStoreErr(c, err) {
 		return
 	}

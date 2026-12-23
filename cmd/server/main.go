@@ -13,6 +13,8 @@ import (
 	"github.com/alvor-technologies/iag-platform-go/authclient"
 	platformotel "github.com/alvor-technologies/iag-platform-go/otel"
 
+	"github.com/alvor-technologies/iag-platform-go/approvalchain/chainstore"
+	"iag-quality-control/backend/internal/approvals"
 	"iag-quality-control/backend/internal/auditlog"
 	"iag-quality-control/backend/internal/clients"
 	"iag-quality-control/backend/internal/config"
@@ -100,6 +102,17 @@ func main() {
 		go jobs.StartInstrumentSyncLoop(ctx, store.New(pool), mes, cfg.InstrumentSyncInterval)
 	}
 
+	var approvalChains *chainstore.Store
+	if cfg.ApprovalChainsFromDB {
+		// A store that cannot start would leave approvals on rules nobody is
+		// editing any more; refuse to start instead.
+		approvalChains, err = approvals.NewStore(ctx, pool)
+		if err != nil {
+			log.Fatalf("approval chains: %v", err)
+		}
+		log.Printf("approval chains: stored chains on (APPROVAL_CHAINS_FROM_DB)")
+	}
+
 	auditStore := auditlog.NewStore(pool)
 	router := handlers.NewRouter(handlers.RouterDeps{
 		Cfg:          cfg,
@@ -113,6 +126,7 @@ func main() {
 		PlatformAuth: platformAuth,
 		StrictRBAC:   cfg.StrictRBAC(),
 		JobsContext:  ctx,
+		Chains:       approvalChains,
 	})
 
 	srv := &http.Server{Addr: ":" + cfg.Port, Handler: router, ReadHeaderTimeout: 10 * time.Second}

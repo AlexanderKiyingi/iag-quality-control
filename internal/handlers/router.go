@@ -18,6 +18,8 @@ import (
 	"iag-quality-control/backend/internal/store"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/alvor-technologies/iag-platform-go/approvalchain/chainstore"
 )
 
 type RouterDeps struct {
@@ -34,6 +36,8 @@ type RouterDeps struct {
 	ERP          *clients.ERP
 	PlatformAuth *middleware.PlatformAuth
 	StrictRBAC   bool
+	// Chains is the approval chain store when APPROVAL_CHAINS_FROM_DB is on.
+	Chains *chainstore.Store
 }
 
 func NewRouter(deps RouterDeps) *gin.Engine {
@@ -71,6 +75,7 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 		SCM:    deps.SCM,
 		MES:    deps.MES,
 		ERP:    deps.ERP,
+		Chains: deps.Chains,
 	}
 	if deps.PlatformAuth != nil {
 		qc.SignatureVerifier = deps.PlatformAuth
@@ -95,6 +100,7 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 	if deps.StrictRBAC {
 		v1.Use(middleware.StrictRBAC())
 	}
+	qc.MountApprovalChains(v1)
 	{
 		v1.GET("/dashboard/summary", middleware.RequirePermission("qc.view_reports"), qc.DashboardSummary)
 		v1.GET("/search", middleware.RequirePermission("qc.search"), qc.Search)

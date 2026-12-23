@@ -38,6 +38,7 @@ func PermissionDescriptors() []PermissionDescriptor {
 		{Name: "qc.change_external_audits", Description: "Manage external audit schedule"},
 		{Name: "qc.export_audit_pack", Description: "Export bundled compliance audit pack"},
 		{Name: "qc.admin.read", Description: "Staff audit and monitoring APIs"},
+		{Name: "qc.manage_approval_chains", Description: "Edit who approves certification stages and release decisions"},
 		// Migration 012. Only two names are added for six new resources:
 		// calibrations reuse the instrument pair, non-conformances and
 		// in-process checks the compliance pair, stability studies the sample

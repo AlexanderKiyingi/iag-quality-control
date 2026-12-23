@@ -57,6 +57,10 @@ type CreateCertificationInput struct {
 	DocumentRef     string
 	RequestedBy     string
 	Notes           string
+	// ChainKey and InitialStage come from the stored certification chain when
+	// APPROVAL_CHAINS_FROM_DB is on; blank keeps "qc_review" and no pin.
+	ChainKey     string
+	InitialStage string
 }
 
 type ApproveCertificationInput struct {
@@ -64,6 +68,12 @@ type ApproveCertificationInput struct {
 	Approver          string
 	Decision          string
 	Notes             string
+	// ExpectStage and NextStage come from the stored chain when it is on:
+	// the stage the decision was checked against (a request that moved on
+	// meanwhile is a conflict), and the stage an approval moves it to ("" keeps
+	// the built-in order; the terminal stage completes the request).
+	ExpectStage string
+	NextStage   string
 }
 
 func (s *Store) CreateCertificationRequest(ctx context.Context, in CreateCertificationInput) (CertificationRequest, error) {
@@ -87,13 +97,13 @@ func (s *Store) CreateCertificationRequest(ctx context.Context, in CreateCertifi
 		return q.QueryRow(ctx, `
 		INSERT INTO qc_certification_requests (
 			business_id, batch_business_id, lot_business_id, coa_number, document_ref,
-			status, stage, requested_by, notes
-		) VALUES ($1,$2,$3,$4,$5,'pending',$6,$7,$8)
+			status, stage, requested_by, notes, chain_key
+		) VALUES ($1,$2,$3,$4,$5,'pending',$6,$7,$8,$9)
 		RETURNING business_id, batch_business_id, lot_business_id, coa_number, document_ref,
 		          status, stage, requested_by, requested_at, completed_at, notes`,
 			businessID, bid, strings.TrimSpace(in.LotBusinessID), strings.TrimSpace(in.CoaNumber),
-			strings.TrimSpace(in.DocumentRef), CertStageQCReview, strings.TrimSpace(in.RequestedBy),
-			strings.TrimSpace(in.Notes),
+			strings.TrimSpace(in.DocumentRef), firstNonEmpty(in.InitialStage, CertStageQCReview), strings.TrimSpace(in.RequestedBy),
+			strings.TrimSpace(in.Notes), strings.TrimSpace(in.ChainKey),
 		).Scan(
 			&out.BusinessID, &out.BatchBusinessID, &out.LotBusinessID, &out.CoaNumber, &out.DocumentRef,
 			&out.Status, &out.Stage, &out.RequestedBy, &out.RequestedAt, &out.CompletedAt, &out.Notes,
@@ -154,6 +164,9 @@ func (s *Store) ApproveCertificationStage(ctx context.Context, in ApproveCertifi
 	if req.Status != "pending" {
 		return CertificationRequest{}, CoA{}, false, ErrConflict
 	}
+	if in.ExpectStage != "" && req.Stage != in.ExpectStage {
+		return CertificationRequest{}, CoA{}, false, ErrConflict
+	}
 	decision := strings.ToLower(strings.TrimSpace(in.Decision))
 	if decision != "approved" && decision != "rejected" {
 		return CertificationRequest{}, CoA{}, false, ErrBadInput
@@ -181,6 +194,9 @@ func (s *Store) ApproveCertificationStage(ctx context.Context, in ApproveCertifi
 	}
 
 	nextStage := nextCertStage(req.Stage)
+	if in.NextStage != "" {
+		nextStage = in.NextStage
+	}
 	var coa CoA
 	issuedCoA := false
 
@@ -264,4 +280,15 @@ func scanCertRequests(rows pgx.Rows) ([]CertificationRequest, error) {
 		out = append(out, item)
 	}
 	return out, rows.Err()
+}
+
+// CertificationChainKey is the chain version a request pinned when it began,
+// "" for one that began before chains were stored.
+func (s *Store) CertificationChainKey(ctx context.Context, businessID string) (string, error) {
+	var key string
+	err := s.pool.QueryRow(ctx, `SELECT chain_key FROM qc_certification_requests WHERE business_id = $1`, businessID).Scan(&key)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return key, err
 }

@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/alvor-technologies/iag-platform-go/approvalchain/chainstore"
 	"github.com/gin-gonic/gin"
 
 	"iag-quality-control/backend/internal/clients"
@@ -30,6 +31,9 @@ type QC struct {
 	// middleware satisfies it; nil when no verifier is configured, in which
 	// case every signature is refused.
 	SignatureVerifier esign.Verifier
+	// Chains holds the approval chains when APPROVAL_CHAINS_FROM_DB is on;
+	// nil keeps the rules in code.
+	Chains *chainstore.Store
 }
 
 // publish emits a domain event. When Kafka is enabled it durably enqueues to
