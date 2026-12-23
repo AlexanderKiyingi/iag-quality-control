@@ -34,6 +34,10 @@ type Config struct {
 	UpstreamMES string
 	// UpstreamERP is iag-erp (HR), asked who is trained for a lab method.
 	UpstreamERP string
+	// UpstreamFinance is Finance's base URL (UPSTREAM_FINANCE). Set, the unit
+	// catalogue follows Finance's units table; unset, the built-in list is used.
+	UpstreamFinance      string
+	UnitsRefreshInterval time.Duration
 	// QualificationEnforcement is what happens when a result is recorded by
 	// someone not qualified for its method: off, warn (default) or block.
 	QualificationEnforcement string
@@ -68,6 +72,8 @@ func Load() (Config, error) {
 		UpstreamSCM:              strings.TrimSpace(os.Getenv("UPSTREAM_SUPPLY_CHAIN")),
 		UpstreamMES:              strings.TrimSpace(os.Getenv("UPSTREAM_MES")),
 		UpstreamERP:              strings.TrimSpace(os.Getenv("UPSTREAM_ERP")),
+		UpstreamFinance:          strings.TrimSpace(os.Getenv("UPSTREAM_FINANCE")),
+		UnitsRefreshInterval:     parseDuration(getenv("UNITS_REFRESH_INTERVAL", "15m"), 15*time.Minute),
 		QualificationEnforcement: strings.ToLower(getenv("QUALIFICATION_ENFORCEMENT", "warn")),
 		AutoValidateBatchSCM:     strings.EqualFold(getenv("AUTO_VALIDATE_BATCH_SCM", "false"), "true"),
 		AutoValidateExportLotSCM: strings.EqualFold(getenv("AUTO_VALIDATE_EXPORT_LOT_SCM", "false"), "true"),

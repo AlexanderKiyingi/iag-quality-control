@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -74,6 +75,9 @@ func main() {
 	scm := clients.NewSCM(cfg.UpstreamSCM, cfg.AuthTokenURL, cfg.ServiceClientID, cfg.ServiceClientSecret)
 	mes := clients.NewMES(cfg.UpstreamMES, cfg.AuthTokenURL, cfg.ServiceClientID, cfg.ServiceClientSecret)
 	erp := clients.NewERP(cfg.UpstreamERP, cfg.AuthTokenURL, cfg.ServiceClientID, cfg.ServiceClientSecret)
+
+	// Units come from Finance's catalogue when UPSTREAM_FINANCE is set.
+	go clients.StartUnitRefresh(ctx, cfg.UpstreamFinance, cfg.AuthTokenURL, cfg.ServiceClientID, cfg.ServiceClientSecret, cfg.UnitsRefreshInterval, slog.Default())
 
 	var verifier *authclient.Verifier
 	if cfg.AuthMode == "jwt" {
