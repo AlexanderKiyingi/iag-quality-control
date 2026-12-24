@@ -311,6 +311,7 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 			adm.GET("/audit-logs", admin.ListAPIAuditLogs)
 			adm.GET("/monitoring/summary", admin.MonitoringSummary)
 			adm.GET("/monitoring/activity", admin.MonitoringActivity)
+			adm.GET("/settings", gin.WrapF(SettingsRegistry(deps.Cfg).Handler()))
 		}
 	}
 	return r
