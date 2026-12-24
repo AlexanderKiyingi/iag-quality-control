@@ -57,7 +57,7 @@ func SettingsRegistry(c config.Config) *settings.Registry {
 		settings.Setting{
 			Key: "INSTRUMENT_SYNC_INTERVAL", Group: "Integrations", Kind: settings.Duration, Default: "15m",
 			Label:       "Re-read the instrument list every",
-			Description: "How often instruments are synchronised with Maintenance's machine register.",
+			Description: "How often instruments are refreshed from Maintenance. Only used when Maintenance is connected.",
 			ConnectsTo:  "maintenance",
 			Current:     func() any { return c.InstrumentSyncInterval.String() },
 		},
