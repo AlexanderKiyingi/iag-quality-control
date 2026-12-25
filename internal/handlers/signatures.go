@@ -98,6 +98,10 @@ func (h *QC) SignRecord(c *gin.Context) {
 	if middleware.RequirePermission(perm)(c); c.IsAborted() {
 		return
 	}
+	// Approving a release is the act the release chain governs.
+	if strings.TrimSpace(body.Entity) == "release-decisions" && strings.EqualFold(strings.TrimSpace(body.Meaning), "approved") && h.releaseApprovalDenied(c) {
+		return
+	}
 	signer, err := h.signerFrom(c)
 	if respondSignatureErr(c, err) {
 		return

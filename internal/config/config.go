@@ -16,6 +16,10 @@ type Config struct {
 	ServiceName string
 	DatabaseURL string
 	AutoMigrate bool
+	// ApprovalChainsFromDB serves the certification and release approval
+	// chains from platform-go chainstore, editable and versioned, in place of
+	// the rules in code. APPROVAL_CHAINS_FROM_DB, off by default.
+	ApprovalChainsFromDB bool
 
 	AuthMode            string
 	JWTIssuer           string
@@ -59,6 +63,7 @@ func Load() (Config, error) {
 		ServiceName:              getenv("SERVICE_NAME", "quality-control"),
 		DatabaseURL:              strings.TrimSpace(os.Getenv("DATABASE_URL")),
 		AutoMigrate:              getenv("AUTO_MIGRATE", "true") != "false",
+		ApprovalChainsFromDB:     strings.EqualFold(os.Getenv("APPROVAL_CHAINS_FROM_DB"), "true"),
 		AuthMode:                 authMode,
 		JWTIssuer:                getenv("JWT_ISSUER", "http://localhost:3001"),
 		JWKSURL:                  getenv("JWKS_URL", "http://localhost:3001/.well-known/jwks.json"),
