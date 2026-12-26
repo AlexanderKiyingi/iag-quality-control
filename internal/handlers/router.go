@@ -147,6 +147,11 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 		v1.GET("/spc-settings/:parameter", middleware.RequirePermission("qc.view_analytics"), qc.GetSPCSettings)
 		v1.PUT("/spc-settings/:parameter", middleware.RequirePermission("qc.change_specifications"), qc.PutSPCSettings)
 
+		// 031: the Lab app's Settings page. Read by anyone signed in.
+		v1.GET("/app-settings", qc.ListAppSettings)
+		v1.GET("/app-settings/:name", qc.GetAppSetting)
+		v1.PUT("/app-settings/:name", middleware.RequirePermission("qc.change_specifications"), qc.PutAppSetting)
+
 		v1.GET("/reports/day-summary", middleware.RequirePermission("qc.view_reports"), qc.DayReport)
 		v1.GET("/reports/day-summary/pdf", middleware.RequirePermission("qc.export_pdf"), qc.DayReportPDF)
 		v1.GET("/reports/trends", middleware.RequirePermission("qc.view_reports"), qc.TrendsReport)
