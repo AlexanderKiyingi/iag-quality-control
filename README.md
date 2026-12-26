@@ -469,6 +469,7 @@ Instruments accept `mes_asset_tag` for auto-sync (background job every `INSTRUME
 | `KAFKA_BROKERS` | Kafka brokers |
 | `KAFKA_REQUIRED` | `true` = reject writes if Kafka down (data still saved until publish step) |
 | `UPSTREAM_SUPPLY_CHAIN` | SCM base URL for optional validation |
+| `UPSTREAM_FINANCE` | Finance base URL: units of measure and the items on Product Approvals. Unset, `GET /api/v1/product-approvals` answers 503 |
 | `UPSTREAM_MES` | MES base URL for production pipeline + instrument telemetry |
 | `INSTRUMENT_SYNC_INTERVAL` | Background MES telemetry sync (default `15m`) |
 | `AUTO_VALIDATE_BATCH_SCM` | Validate `batch_business_id` on sample create |
@@ -499,6 +500,10 @@ Registered at startup (`quality-control` service): `qc.view_samples`, `qc.add_sa
 - **Plan:** [TRACEABILITY_AND_SUPPLIER_PLATFORM.md](../../../docs/planning/TRACEABILITY_AND_SUPPLIER_PLATFORM.md)
 
 Registry: [`subrepos.json`](../../../subrepos.json)
+
+### Product approvals (migration 030)
+
+Finance will not activate a stock item with `qc_required` until QC approves it. `GET /api/v1/product-approvals` lists those items (read from Finance with the service token) with QC's last decision; `POST /api/v1/product-decisions` `{code, decision, notes}` records `approved` or `rejected` (a reason is required to reject) and sends `qc.product.approved` / `qc.product.rejected`, which Finance applies to the item's `qc_status`. The row and its event are written in one transaction. With no Kafka broker the decision is refused, because Finance would never hear of it. Permissions: `qc.view_release_decisions` and `qc.decide_release`.
 
 ## Unit catalogue follows Finance
 

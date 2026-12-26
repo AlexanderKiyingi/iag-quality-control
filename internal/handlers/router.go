@@ -34,6 +34,7 @@ type RouterDeps struct {
 	SCM          *clients.SCM
 	MES          *clients.MES
 	ERP          *clients.ERP
+	Finance      *clients.Finance
 	PlatformAuth *middleware.PlatformAuth
 	StrictRBAC   bool
 	// Chains is the approval chain store when APPROVAL_CHAINS_FROM_DB is on.
@@ -64,18 +65,20 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 			"kafka":    deps.Pub.Enabled(),
 			"scm":      deps.SCM != nil && deps.SCM.Enabled(),
 			"mes":      deps.MES != nil && deps.MES.Enabled(),
+			"finance":  deps.Finance != nil && deps.Finance.Enabled(),
 		})
 	})
 
 	qc := &QC{
-		Cfg:    deps.Cfg,
-		Store:  store.New(deps.Pool),
-		Pub:    deps.Pub,
-		Outbox: deps.Outbox,
-		SCM:    deps.SCM,
-		MES:    deps.MES,
-		ERP:    deps.ERP,
-		Chains: deps.Chains,
+		Cfg:     deps.Cfg,
+		Store:   store.New(deps.Pool),
+		Pub:     deps.Pub,
+		Outbox:  deps.Outbox,
+		SCM:     deps.SCM,
+		MES:     deps.MES,
+		ERP:     deps.ERP,
+		Finance: deps.Finance,
+		Chains:  deps.Chains,
 	}
 	if deps.PlatformAuth != nil {
 		qc.SignatureVerifier = deps.PlatformAuth
@@ -286,6 +289,11 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 		v1.POST("/in-process-checks", middleware.RequirePermission("qc.change_compliance"), qc.UpsertInProcessCheck)
 		v1.GET("/release-decisions", middleware.RequirePermission("qc.view_release_decisions"), qc.ListReleaseDecisions)
 		v1.POST("/release-decisions", middleware.RequirePermission("qc.decide_release"), qc.UpsertReleaseDecision)
+		// 030: approving a finance item is the same authority as releasing a
+		// batch, so it uses the same pair of permissions.
+		v1.GET("/product-approvals", middleware.RequirePermission("qc.view_release_decisions"), qc.ListProductApprovals)
+		v1.GET("/product-decisions", middleware.RequirePermission("qc.view_release_decisions"), qc.ListProductDecisions)
+		v1.POST("/product-decisions", middleware.RequirePermission("qc.decide_release"), qc.CreateProductDecision)
 		v1.GET("/hold-events", middleware.RequirePermission("qc.view_release_decisions"), qc.ListHoldEvents)
 		v1.POST("/hold-events", middleware.RequirePermission("qc.decide_release"), qc.CreateHoldEvent)
 		// Specification limits (016). Changing one gets its own permission: a

@@ -271,6 +271,14 @@ paths:
       summary: List batch release decisions
     post:
       summary: Record a batch release decision (emits qc.batch.released / qc.batch.held)
+  /api/v1/product-approvals:
+    get:
+      summary: List the finance stock items that need QC, with QC's last decision (030)
+  /api/v1/product-decisions:
+    get:
+      summary: Product decision history, optionally for one code
+    post:
+      summary: Approve or reject a product (emits qc.product.approved / qc.product.rejected)
   /api/v1/hold-events:
     get:
       summary: List hold and release events
