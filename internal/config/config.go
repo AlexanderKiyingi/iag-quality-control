@@ -39,7 +39,8 @@ type Config struct {
 	// UpstreamERP is iag-erp (HR), asked who is trained for a lab method.
 	UpstreamERP string
 	// UpstreamFinance is Finance's base URL (UPSTREAM_FINANCE). Set, the unit
-	// catalogue follows Finance's units table; unset, the built-in list is used.
+	// catalogue follows Finance's units table; unset, the built-in list is used
+	// and product approvals answer 503.
 	UpstreamFinance      string
 	UnitsRefreshInterval time.Duration
 	// QualificationEnforcement is what happens when a result is recorded by

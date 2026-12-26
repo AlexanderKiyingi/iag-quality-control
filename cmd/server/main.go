@@ -78,6 +78,8 @@ func main() {
 	mes := clients.NewMES(cfg.UpstreamMES, cfg.AuthTokenURL, cfg.ServiceClientID, cfg.ServiceClientSecret)
 	erp := clients.NewERP(cfg.UpstreamERP, cfg.AuthTokenURL, cfg.ServiceClientID, cfg.ServiceClientSecret)
 
+	finance := clients.NewFinance(cfg.UpstreamFinance, cfg.AuthTokenURL, cfg.ServiceClientID, cfg.ServiceClientSecret)
+
 	// Units come from Finance's catalogue when UPSTREAM_FINANCE is set.
 	go clients.StartUnitRefresh(ctx, cfg.UpstreamFinance, cfg.AuthTokenURL, cfg.ServiceClientID, cfg.ServiceClientSecret, cfg.UnitsRefreshInterval, slog.Default())
 
@@ -127,6 +129,7 @@ func main() {
 		SCM:          scm,
 		MES:          mes,
 		ERP:          erp,
+		Finance:      finance,
 		PlatformAuth: platformAuth,
 		StrictRBAC:   cfg.StrictRBAC(),
 		JobsContext:  ctx,

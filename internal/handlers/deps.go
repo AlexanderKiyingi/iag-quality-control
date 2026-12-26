@@ -27,6 +27,8 @@ type QC struct {
 	SCM    *clients.SCM
 	MES    *clients.MES
 	ERP    *clients.ERP
+	// Finance owns the stock items QC approves (product_decisions.go).
+	Finance *clients.Finance
 	// SignatureVerifier checks signature tokens (esign). The platform auth
 	// middleware satisfies it; nil when no verifier is configured, in which
 	// case every signature is refused.
