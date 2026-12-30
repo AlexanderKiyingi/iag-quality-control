@@ -63,6 +63,12 @@ Only ids that follow the pattern exactly count towards MAX, so a hand-typed
 id such as SMP-26-OLD in the table cannot break the cast.
 */
 func allocBusinessIDs(ctx context.Context, tx pgx.Tx, table, prefix string, at time.Time, n int) ([]string, error) {
+	return allocNumbers(ctx, tx, table, "business_id", prefix, at, n)
+}
+
+// allocNumbers is allocBusinessIDs for a table that keeps its number in another
+// column. table and column are constants, never request input.
+func allocNumbers(ctx context.Context, tx pgx.Tx, table, column, prefix string, at time.Time, n int) ([]string, error) {
 	if n < 1 {
 		return nil, nil
 	}
@@ -72,9 +78,9 @@ func allocBusinessIDs(ctx context.Context, tx pgx.Tx, table, prefix string, at t
 	}
 	head := prefix + "-" + yy + "-"
 	q := fmt.Sprintf(`
-		SELECT COALESCE(MAX(CAST(substr(business_id, $2) AS BIGINT)), 0)
-		FROM %s
-		WHERE business_id ~ $1`, table)
+		SELECT COALESCE(MAX(CAST(substr(%[2]s, $2) AS BIGINT)), 0)
+		FROM %[1]s
+		WHERE %[2]s ~ $1`, table, column)
 	var last int64
 	if err := tx.QueryRow(ctx, q, "^"+regexp.QuoteMeta(head)+"[0-9]{1,18}$", len(head)+1).Scan(&last); err != nil {
 		return nil, fmt.Errorf("next id: %w", err)
