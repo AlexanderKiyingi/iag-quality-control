@@ -128,7 +128,7 @@ func (h *QC) PostCoA(c *gin.Context) {
 	var body struct {
 		LotBusinessID   string `json:"lot_business_id" binding:"required"`
 		BatchBusinessID string `json:"batch_business_id"`
-		CoaNumber       string `json:"coa_number" binding:"required"`
+		CoaNumber       string `json:"coa_number"` // blank: the next COA-26-0001
 		DocumentRef     string `json:"document_ref"`
 		Reason          string `json:"reason"`
 		// 026: the customer it is for, and optionally a specific layout.

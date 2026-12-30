@@ -201,8 +201,8 @@ func (s *Store) ApproveCertificationStage(ctx context.Context, in ApproveCertifi
 	issuedCoA := false
 
 	if req.Stage == CertStageCEOSignoff {
-		if strings.TrimSpace(req.LotBusinessID) == "" || strings.TrimSpace(req.CoaNumber) == "" {
-			return CertificationRequest{}, CoA{}, false, fmt.Errorf("%w: lot_business_id and coa_number required before CEO sign-off", ErrBadInput)
+		if strings.TrimSpace(req.LotBusinessID) == "" {
+			return CertificationRequest{}, CoA{}, false, fmt.Errorf("%w: lot_business_id required before CEO sign-off", ErrBadInput)
 		}
 		coa, err = s.CreateCoA(ctx, CreateCoAInput{
 			LotBusinessID:   req.LotBusinessID,
@@ -215,6 +215,11 @@ func (s *Store) ApproveCertificationStage(ctx context.Context, in ApproveCertifi
 			return CertificationRequest{}, CoA{}, false, err
 		}
 		issuedCoA = true
+		// A request without a number of its own keeps the one the certificate got.
+		if _, err := s.pool.Exec(ctx, `UPDATE qc_certification_requests SET coa_number = $2 WHERE business_id = $1`,
+			req.BusinessID, coa.CoaNumber); err != nil {
+			return CertificationRequest{}, CoA{}, false, err
+		}
 	}
 
 	status := "pending"
