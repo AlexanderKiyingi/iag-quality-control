@@ -26,7 +26,9 @@ type QC struct {
 	Outbox *outbox.Store
 	SCM    *clients.SCM
 	MES    *clients.MES
-	ERP    *clients.ERP
+	// Production owns the runs and critical-point readings on a batch.
+	Production *clients.Production
+	ERP        *clients.ERP
 	// Finance owns the stock items QC approves (product_decisions.go).
 	Finance *clients.Finance
 	// SignatureVerifier checks signature tokens (esign). The platform auth

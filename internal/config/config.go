@@ -36,6 +36,8 @@ type Config struct {
 
 	UpstreamSCM string
 	UpstreamMES string
+	// UpstreamProduction is iag-production, which owns runs and their readings.
+	UpstreamProduction string
 	// UpstreamERP is iag-erp (HR), asked who is trained for a lab method.
 	UpstreamERP string
 	// UpstreamFinance is Finance's base URL (UPSTREAM_FINANCE). Set, the unit
@@ -77,6 +79,7 @@ func Load() (Config, error) {
 		KafkaRequired:            getenv("KAFKA_REQUIRED", "false") == "true",
 		UpstreamSCM:              strings.TrimSpace(os.Getenv("UPSTREAM_SUPPLY_CHAIN")),
 		UpstreamMES:              strings.TrimSpace(os.Getenv("UPSTREAM_MES")),
+		UpstreamProduction:       strings.TrimSpace(os.Getenv("UPSTREAM_PRODUCTION")),
 		UpstreamERP:              strings.TrimSpace(os.Getenv("UPSTREAM_ERP")),
 		UpstreamFinance:          strings.TrimSpace(os.Getenv("UPSTREAM_FINANCE")),
 		UnitsRefreshInterval:     parseDuration(getenv("UNITS_REFRESH_INTERVAL", "15m"), 15*time.Minute),

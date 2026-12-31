@@ -103,6 +103,8 @@ func SettingsRegistry(c config.Config) *settings.Registry {
 			Label: "Supply chain address", Current: func() any { return c.UpstreamSCM }},
 		settings.Setting{Key: "UPSTREAM_MES", Group: "Connections", Kind: settings.Address, ConnectsTo: "maintenance",
 			Label: "Maintenance (MES) address", Current: func() any { return c.UpstreamMES }},
+		settings.Setting{Key: "UPSTREAM_PRODUCTION", Group: "Connections", Kind: settings.Address, ConnectsTo: "production",
+			Label: "Production address", Description: "Unset: a batch shows no production runs.", Current: func() any { return c.UpstreamProduction }},
 		settings.Setting{Key: "UPSTREAM_ERP", Group: "Connections", Kind: settings.Address, ConnectsTo: "hr",
 			Label: "HR address", Current: func() any { return c.UpstreamERP }},
 		settings.Setting{Key: "UPSTREAM_FINANCE", Group: "Connections", Kind: settings.Address, ConnectsTo: "finance",
