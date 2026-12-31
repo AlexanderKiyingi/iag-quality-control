@@ -33,6 +33,7 @@ type RouterDeps struct {
 	Audit        *auditlog.Store
 	SCM          *clients.SCM
 	MES          *clients.MES
+	Production   *clients.Production
 	ERP          *clients.ERP
 	Finance      *clients.Finance
 	PlatformAuth *middleware.PlatformAuth
@@ -60,25 +61,27 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{
-			"status":   "ready",
-			"database": true,
-			"kafka":    deps.Pub.Enabled(),
-			"scm":      deps.SCM != nil && deps.SCM.Enabled(),
-			"mes":      deps.MES != nil && deps.MES.Enabled(),
-			"finance":  deps.Finance != nil && deps.Finance.Enabled(),
+			"status":     "ready",
+			"database":   true,
+			"kafka":      deps.Pub.Enabled(),
+			"scm":        deps.SCM != nil && deps.SCM.Enabled(),
+			"mes":        deps.MES != nil && deps.MES.Enabled(),
+			"production": deps.Production.Enabled(),
+			"finance":    deps.Finance != nil && deps.Finance.Enabled(),
 		})
 	})
 
 	qc := &QC{
-		Cfg:     deps.Cfg,
-		Store:   store.New(deps.Pool),
-		Pub:     deps.Pub,
-		Outbox:  deps.Outbox,
-		SCM:     deps.SCM,
-		MES:     deps.MES,
-		ERP:     deps.ERP,
-		Finance: deps.Finance,
-		Chains:  deps.Chains,
+		Cfg:        deps.Cfg,
+		Store:      store.New(deps.Pool),
+		Pub:        deps.Pub,
+		Outbox:     deps.Outbox,
+		SCM:        deps.SCM,
+		MES:        deps.MES,
+		Production: deps.Production,
+		ERP:        deps.ERP,
+		Finance:    deps.Finance,
+		Chains:     deps.Chains,
 	}
 	if deps.PlatformAuth != nil {
 		qc.SignatureVerifier = deps.PlatformAuth
@@ -202,7 +205,9 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 		v1.POST("/external-audits", middleware.RequirePermission("qc.change_external_audits"), qc.UpsertExternalAudit)
 
 		v1.GET("/samples", middleware.RequirePermission("qc.view_samples"), qc.ListSamples)
-		v1.POST("/samples", middleware.RequirePermission("qc.add_sample"), qc.PostSample)
+		// Production and Maintenance send the sample for a batch with their own
+		// service login.
+		v1.POST("/samples", middleware.RequireServiceOrPermission("qc.add_sample", "iag-production", "iag-mes"), qc.PostSample)
 		v1.GET("/samples/:id/detail", middleware.RequirePermission("qc.view_samples"), qc.GetSampleDetail)
 		v1.GET("/samples/:id/label", middleware.RequirePermission("qc.print_labels"), qc.SampleLabel)
 		v1.GET("/samples/:id/cupping", middleware.RequirePermission("qc.view_samples"), qc.ListSampleCupping)

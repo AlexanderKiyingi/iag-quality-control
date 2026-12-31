@@ -440,7 +440,7 @@ Sample status `retest` is supported via `PATCH /samples/{id}`.
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/v1/batches/{id}/pipeline` | SCM + QC + **MES runs/CCP** when `UPSTREAM_MES` set |
+| GET | `/api/v1/batches/{id}/pipeline` | SCM + QC + **production runs/CCP** when `UPSTREAM_PRODUCTION` set |
 | POST | `/api/v1/instruments/sync` | Pull telemetry from MES for mapped instruments |
 
 Instruments accept `mes_asset_tag` for auto-sync (background job every `INSTRUMENT_SYNC_INTERVAL`).
@@ -470,7 +470,8 @@ Instruments accept `mes_asset_tag` for auto-sync (background job every `INSTRUME
 | `KAFKA_REQUIRED` | `true` = reject writes if Kafka down (data still saved until publish step) |
 | `UPSTREAM_SUPPLY_CHAIN` | SCM base URL for optional validation |
 | `UPSTREAM_FINANCE` | Finance base URL: units of measure and the items on Product Approvals. Unset, `GET /api/v1/product-approvals` answers 503 |
-| `UPSTREAM_MES` | MES base URL for production pipeline + instrument telemetry |
+| `UPSTREAM_MES` | MES base URL for instrument telemetry |
+| `UPSTREAM_PRODUCTION` | Production base URL for a batch's runs and critical-point readings |
 | `INSTRUMENT_SYNC_INTERVAL` | Background MES telemetry sync (default `15m`) |
 | `AUTO_VALIDATE_BATCH_SCM` | Validate `batch_business_id` on sample create |
 | `AUTO_VALIDATE_EXPORT_LOT_SCM` | Validate `lot_business_id` on CoA / certification |

@@ -76,6 +76,7 @@ func main() {
 
 	scm := clients.NewSCM(cfg.UpstreamSCM, cfg.AuthTokenURL, cfg.ServiceClientID, cfg.ServiceClientSecret)
 	mes := clients.NewMES(cfg.UpstreamMES, cfg.AuthTokenURL, cfg.ServiceClientID, cfg.ServiceClientSecret)
+	production := clients.NewProduction(cfg.UpstreamProduction, cfg.AuthTokenURL, cfg.ServiceClientID, cfg.ServiceClientSecret)
 	erp := clients.NewERP(cfg.UpstreamERP, cfg.AuthTokenURL, cfg.ServiceClientID, cfg.ServiceClientSecret)
 
 	finance := clients.NewFinance(cfg.UpstreamFinance, cfg.AuthTokenURL, cfg.ServiceClientID, cfg.ServiceClientSecret)
@@ -128,6 +129,7 @@ func main() {
 		Audit:        auditStore,
 		SCM:          scm,
 		MES:          mes,
+		Production:   production,
 		ERP:          erp,
 		Finance:      finance,
 		PlatformAuth: platformAuth,

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"strconv"
 
@@ -72,8 +73,14 @@ func (h *QC) GetBatchPipeline(c *gin.Context) {
 	resp["samples"] = samples
 	resp["sample_count"] = len(samples)
 
-	if h.MES != nil && h.MES.Enabled() {
-		if mesPipe, err := h.MES.BatchPipeline(c.Request.Context(), batchID); err == nil {
+	// The keys keep their "mes_" names for the pages that read them; production
+	// has owned runs since it split from MES.
+	if h.Production.Enabled() {
+		mesPipe, err := h.Production.BatchPipeline(c.Request.Context(), batchID)
+		if err != nil {
+			slog.WarnContext(c.Request.Context(), "batch pipeline: production runs unavailable", "batch", batchID, "err", err)
+			resp["mes_runs_unavailable"] = true
+		} else {
 			resp["mes_runs"] = mesPipe.Runs
 			if len(mesPipe.CCPReadings) > 0 {
 				resp["mes_ccp_readings"] = mesPipe.CCPReadings

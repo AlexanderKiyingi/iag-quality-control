@@ -3,6 +3,7 @@ package middleware
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/alvor-technologies/iag-platform-go/apierr"
@@ -140,6 +141,20 @@ func RequirePermission(code string) gin.HandlerFunc {
 		}
 		apierr.WriteWith(c, http.StatusForbidden, apierr.CodeForbidden,
 			"permission denied: "+code, gin.H{"required_permission": code})
+	}
+}
+
+// RequireServiceOrPermission lets in the named platform services, or a person
+// holding code. A service token carries no permission of this service, only its
+// client id, so each route names the services it is for; any other is refused.
+func RequireServiceOrPermission(code string, clients ...string) gin.HandlerFunc {
+	permGuard := RequirePermission(code)
+	return func(c *gin.Context) {
+		if claims, ok := PlatformClaims(c); ok && claims.IsService() && slices.Contains(clients, claims.ClientID) {
+			c.Next()
+			return
+		}
+		permGuard(c)
 	}
 }
 
