@@ -182,6 +182,9 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 		v1.GET("/cupping-sessions", middleware.RequirePermission("qc.view_lab_summary"), qc.ListCuppingSessions)
 		v1.GET("/cupping-sessions/:id/scores", middleware.RequirePermission("qc.view_lab_summary"), qc.GetCuppingPanel)
 		v1.POST("/cupping-sessions/:id/scores", middleware.RequirePermission("qc.record_tests"), qc.SaveCuppingScore)
+		// 032: edit and cancel a lab trial; the trial is the session.
+		v1.PATCH("/cupping-sessions/:id", middleware.RequirePermission("qc.record_tests"), qc.PatchCuppingSession)
+		v1.POST("/cupping-sessions/:id/cancel", middleware.RequirePermission("qc.record_tests"), qc.CancelCuppingSession)
 		v1.GET("/cupping-scores", middleware.RequirePermission("qc.view_lab_summary"), qc.ListCuppingScores)
 		// 021: green grading — defects by type, screens, SCA grade, judged by specs.
 		v1.GET("/green-grading-catalog", middleware.RequirePermission("qc.view_lab_summary"), qc.GreenGradingCatalog)
@@ -304,6 +307,13 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 		v1.GET("/product-approvals", middleware.RequirePermission("qc.view_release_decisions"), qc.ListProductApprovals)
 		v1.GET("/product-decisions", middleware.RequirePermission("qc.view_release_decisions"), qc.ListProductDecisions)
 		v1.POST("/product-decisions", middleware.RequirePermission("qc.decide_release"), qc.CreateProductDecision)
+		// 032: the product quality register, read from samples, release decisions,
+		// hold events and product decisions; and saved product simulations.
+		v1.GET("/product-quality", middleware.RequirePermission("qc.view_release_decisions"), qc.ProductQuality)
+		v1.GET("/product-simulations", middleware.RequirePermission("qc.view_lab_summary"), qc.ListProductSimulations)
+		v1.POST("/product-simulations", middleware.RequirePermission("qc.record_tests"), qc.CreateProductSimulation)
+		v1.GET("/product-simulations/:id", middleware.RequirePermission("qc.view_lab_summary"), qc.GetProductSimulation)
+		v1.PATCH("/product-simulations/:id", middleware.RequirePermission("qc.record_tests"), qc.PatchProductSimulation)
 		v1.GET("/hold-events", middleware.RequirePermission("qc.view_release_decisions"), qc.ListHoldEvents)
 		v1.POST("/hold-events", middleware.RequirePermission("qc.decide_release"), qc.CreateHoldEvent)
 		// Specification limits (016). Changing one gets its own permission: a

@@ -32,12 +32,12 @@ func (s *Store) DayReport(ctx context.Context, date string) (DayReport, error) {
 			(SELECT COUNT(*)::int FROM qc_samples WHERE completed_at::date = $1::date),
 			(SELECT COUNT(*)::int FROM qc_physical_tests WHERE tested_at::date = $1::date),
 			(SELECT COUNT(*)::int FROM qc_chemical_tests WHERE tested_at::date = $1::date),
-			(SELECT COUNT(*)::int FROM qc_cupping_sessions WHERE session_date = $1::date),
+			(SELECT COUNT(*)::int FROM qc_cupping_sessions WHERE session_date = $1::date AND status <> 'cancelled'),
 			(SELECT COUNT(*)::int FROM qc_coa WHERE issued_at::date = $1::date),
 			(SELECT COUNT(*)::int FROM qc_certification_requests WHERE status = 'pending'),
 			(SELECT COUNT(*)::int FROM qc_capas WHERE status <> 'closed'),
 			(SELECT COUNT(*)::int FROM qc_instruments WHERE next_cal_date IS NOT NULL AND next_cal_date < CURRENT_DATE),
-			(SELECT AVG(total_score) FROM qc_cupping_sessions WHERE session_date = $1::date),
+			(SELECT AVG(total_score) FROM qc_cupping_sessions WHERE session_date = $1::date AND status <> 'cancelled'),
 			(SELECT AVG(moisture_pct) FROM qc_physical_tests WHERE tested_at::date = $1::date)
 	`, date).Scan(
 		&out.SamplesReceived, &out.SamplesCompleted, &out.PhysicalTests, &out.ChemicalTests,
@@ -75,8 +75,8 @@ func (s *Store) Trends(ctx context.Context, days int) ([]TrendPoint, error) {
 		)
 		SELECT d::text,
 			(SELECT COUNT(*)::int FROM qc_samples WHERE received_at::date = d),
-			(SELECT COUNT(*)::int FROM qc_cupping_sessions WHERE session_date = d),
-			(SELECT AVG(total_score) FROM qc_cupping_sessions WHERE session_date = d),
+			(SELECT COUNT(*)::int FROM qc_cupping_sessions WHERE session_date = d AND status <> 'cancelled'),
+			(SELECT AVG(total_score) FROM qc_cupping_sessions WHERE session_date = d AND status <> 'cancelled'),
 			(SELECT AVG(moisture_pct) FROM qc_physical_tests WHERE tested_at::date = d),
 			(SELECT COUNT(*)::int FROM qc_compliance_logs WHERE logged_date = d AND status = 'deviation')
 		FROM dates
@@ -112,7 +112,7 @@ func (s *Store) WeeklySummary(ctx context.Context) (WeeklySummary, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT AVG(total_score)
 		FROM qc_cupping_sessions
-		WHERE session_date >= CURRENT_DATE - INTERVAL '6 days'`)
+		WHERE session_date >= CURRENT_DATE - INTERVAL '6 days' AND status <> 'cancelled'`)
 	if err != nil {
 		return out, err
 	}
