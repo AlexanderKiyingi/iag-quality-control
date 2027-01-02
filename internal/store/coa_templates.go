@@ -221,7 +221,7 @@ func (s *Store) BatchResults(ctx context.Context, batch string) (map[string]Batc
 		SELECT m.key, m.value::float8, '', g.graded_at, g.verdict FROM qc_green_gradings g, jsonb_each_text(g.metrics) m
 		WHERE g.batch_business_id = $1 AND g.status <> 'void'
 		UNION ALL
-		SELECT 'cup_score', total_score, 'pts', created_at, '' FROM qc_cupping_sessions WHERE batch_business_id = $1
+		SELECT 'cup_score', total_score, 'pts', created_at, '' FROM qc_cupping_sessions WHERE batch_business_id = $1 AND status <> 'cancelled'
 		UNION ALL
 		SELECT 'moisture', moisture_pct, '%', tested_at, '' FROM qc_physical_tests
 		WHERE batch_business_id = $1 AND moisture_pct IS NOT NULL`, strings.TrimSpace(batch))

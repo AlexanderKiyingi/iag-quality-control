@@ -80,11 +80,11 @@ func (s *Store) QualityDashboard(ctx context.Context, days int) (QualityDashboar
 			UNION ALL SELECT graded_at::date FROM qc_green_gradings WHERE status <> 'void'
 			UNION ALL SELECT tested_at::date FROM qc_physical_tests
 			UNION ALL SELECT tested_at::date FROM qc_chemical_tests
-			UNION ALL SELECT created_at::date FROM qc_cupping_sessions
+			UNION ALL SELECT created_at::date FROM qc_cupping_sessions WHERE status <> 'cancelled'
 		),
 		spread AS (
 			SELECT c.created_at::date AS day, stddev_samp(sc.total_score) AS sd
-			FROM qc_cupping_sessions c JOIN qc_cupping_scores sc ON sc.session_business_id = c.business_id
+			FROM qc_cupping_sessions c JOIN qc_cupping_scores sc ON sc.session_business_id = c.business_id AND c.status <> 'cancelled'
 			GROUP BY c.business_id, c.created_at::date
 			HAVING COUNT(*) >= 2
 		)
@@ -93,7 +93,7 @@ func (s *Store) QualityDashboard(ctx context.Context, days int) (QualityDashboar
 			(SELECT COUNT(*) FROM results r WHERE r.day = d.day)::int,
 			(SELECT COUNT(*) FROM verdicts v WHERE v.day = d.day AND v.verdict IN ('pass','fail'))::int,
 			(SELECT COUNT(*) FROM verdicts v WHERE v.day = d.day AND v.verdict = 'fail')::int,
-			(SELECT round(avg(total_score)::numeric, 2)::float8 FROM qc_cupping_sessions WHERE created_at::date = d.day),
+			(SELECT round(avg(total_score)::numeric, 2)::float8 FROM qc_cupping_sessions WHERE status <> 'cancelled' AND created_at::date = d.day),
 			(SELECT round(avg(sd)::numeric, 2)::float8 FROM spread WHERE spread.day = d.day)
 		FROM d ORDER BY d.day`, days)
 	if err != nil {

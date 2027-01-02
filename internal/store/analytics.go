@@ -361,7 +361,7 @@ func (s *Store) spcPoints(ctx context.Context, metric string, days int, batchID 
 		if err := appendRows(`
 			SELECT created_at::text, total_score::float8, sample_business_id, business_id, batch_business_id
 			FROM qc_cupping_sessions
-			WHERE created_at >= NOW() - ($1::int || ' days')::interval
+			WHERE status <> 'cancelled' AND created_at >= NOW() - ($1::int || ' days')::interval
 			  AND ($2 = '' OR batch_business_id = $2)`, days, batchID); err != nil {
 			return nil, err
 		}
@@ -517,7 +517,7 @@ func (s *Store) SPCParameters(ctx context.Context, days int) ([]SPCParameter, er
 		`SELECT 'moisture', COUNT(*) FROM qc_physical_tests
 		 WHERE moisture_pct IS NOT NULL AND tested_at >= NOW() - ($1::int || ' days')::interval`,
 		`SELECT 'cup_score', COUNT(*) FROM qc_cupping_sessions
-		 WHERE created_at >= NOW() - ($1::int || ' days')::interval`,
+		 WHERE status <> 'cancelled' AND created_at >= NOW() - ($1::int || ' days')::interval`,
 		`SELECT m.key, COUNT(*) FROM qc_green_gradings g, jsonb_each(g.metrics) m
 		 WHERE g.status <> 'void' AND g.graded_at >= NOW() - ($1::int || ' days')::interval
 		 GROUP BY m.key`,
